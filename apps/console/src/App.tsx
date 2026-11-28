@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { hasPermission, Permission, type Role } from '@tableflow/shared';
+import {
+  hasPermission,
+  Permission,
+  type Role,
+  type StaffOrderView,
+} from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import '@tableflow/ui/tokens.css';
 import {
@@ -8,6 +13,7 @@ import {
   type AdminCatalogItem,
 } from './components/AdminMenuManager.js';
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
+import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
 
 export interface ConsoleNavItem {
   readonly path: '/floor' | '/orders' | '/cashier' | '/kds' | '/admin';
@@ -33,6 +39,7 @@ export function ConsoleShell({
   initialItems = [],
   initialCategories = [],
   initialTables = [],
+  initialOrders = [],
   onNavigate,
 }: {
   readonly role?: Role;
@@ -40,12 +47,14 @@ export function ConsoleShell({
   readonly initialItems?: readonly AdminCatalogItem[];
   readonly initialCategories?: readonly AdminCatalogCategory[];
   readonly initialTables?: readonly FloorTableView[];
+  readonly initialOrders?: readonly StaffOrderView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
   const [activePath, setActivePath] = useState<ConsoleNavItem['path']>(initialPath);
   const [items, setItems] = useState<readonly AdminCatalogItem[]>(initialItems);
   const [tables, setTables] = useState<readonly FloorTableView[]>(initialTables);
+  const [orders, setOrders] = useState<readonly StaffOrderView[]>(initialOrders);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
@@ -129,6 +138,43 @@ export function ConsoleShell({
                   allergens: [],
                 },
               ]);
+            }}
+          />
+        ) : activePath === '/orders' && hasPermission(role, Permission.ORDER_VIEW) ? (
+          <StaffOrdersInbox
+            role={role}
+            orders={orders}
+            onConfirmOrder={(orderId) => {
+              setOrders((prev) =>
+                prev.map((o) =>
+                  o.id === orderId
+                    ? {
+                        ...o,
+                        status: 'in_progress',
+                        items: o.items.map((it) =>
+                          it.status === 'pending' ? { ...it, status: 'fired' } : it,
+                        ),
+                      }
+                    : o,
+                ),
+              );
+            }}
+            onRejectOrder={(orderId, reason) => {
+              setOrders((prev) =>
+                prev.map((o) =>
+                  o.id === orderId ? { ...o, status: 'rejected', rejectedReason: reason } : o,
+                ),
+              );
+            }}
+            onVoidItem={(orderItemId, reason) => {
+              setOrders((prev) =>
+                prev.map((o) => ({
+                  ...o,
+                  items: o.items.map((it) =>
+                    it.id === orderItemId ? { ...it, status: 'voided', voidReason: reason } : it,
+                  ),
+                })),
+              );
             }}
           />
         ) : (

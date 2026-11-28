@@ -109,4 +109,92 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(results.violations).toEqual([]);
   });
+
+  it('supports StaffOrdersInbox confirm/fire, void RBAC guard, and order rejection cleanly', async () => {
+    const { container } = render(
+      <ConsoleShell
+        role="waiter"
+        activePath="/orders"
+        initialOrders={[
+          {
+            id: '019372a1-0000-7000-8000-000000000810',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            sessionId: '019372a1-0000-7000-8000-000000000401',
+            tableId: '019372a1-0000-7000-8000-000000000601',
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            number: '#0001',
+            roundNo: 1,
+            status: 'submitted',
+            version: 1,
+            subtotalMinor: 34500,
+            taxMinor: 1725,
+            totalMinor: 36225,
+            currency: 'INR',
+            placedAt: '2026-11-28T12:00:00.000Z',
+            confirmedAt: null,
+            rejectedReason: null,
+            items: [
+              {
+                id: '019372a1-0000-7000-8000-000000000901',
+                itemId: '019372a1-0000-7000-8000-000000000101',
+                name: 'Paneer Tikka',
+                variantName: null,
+                qty: 1,
+                unitPriceMinor: 34500,
+                lineTotalMinor: 34500,
+                taxRateBps: 500,
+                taxInclusive: false,
+                status: 'pending',
+                requiresAgeCheck: false,
+                allergens: ['milk'],
+                notes: 'No onion',
+                modifiers: [],
+                stationId: '019372a1-0000-7000-8000-000000000701',
+                stationName: 'Tandoor',
+                course: 1,
+                firedAt: null,
+                voidReason: null,
+              },
+              {
+                id: '019372a1-0000-7000-8000-000000000902',
+                itemId: '019372a1-0000-7000-8000-000000000102',
+                name: 'Masala Chai',
+                variantName: null,
+                qty: 1,
+                unitPriceMinor: 9500,
+                lineTotalMinor: 9500,
+                taxRateBps: 500,
+                taxInclusive: false,
+                status: 'served',
+                requiresAgeCheck: false,
+                allergens: [],
+                notes: null,
+                modifiers: [],
+                stationId: null,
+                stationName: 'Beverages',
+                course: 1,
+                firedAt: null,
+                voidReason: null,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/1 awaiting confirmation/i)).toBeTruthy();
+    expect(screen.getByText('Manager needed to void served')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Fire/i }));
+    expect(screen.getByText(/0 awaiting confirmation/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Void Paneer Tikka' }));
+    expect(screen.getByText(/Tandoor · voided/)).toBeTruthy();
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
 });

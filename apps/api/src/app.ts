@@ -37,6 +37,7 @@ import { registerGuestOrderingRoutes } from './routes/guest-ordering.js';
 import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
+import { registerStaffOrderRoutes } from './routes/staff-orders.js';
 import { registerSyncRoutes } from './routes/sync.js';
 
 export interface BuiltApp {
@@ -209,6 +210,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerPublicCatalogRoutes(fastify, pool);
   registerGuestSessionRoutes(fastify, { pool, env, rateLimiter });
   registerGuestOrderingRoutes(fastify, pool);
+  registerStaffOrderRoutes(fastify, pool);
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({

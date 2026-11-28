@@ -150,3 +150,92 @@ export const GuestOrderCreateSchema = z.object({
     .optional(),
 });
 export type GuestOrderCreateInput = z.infer<typeof GuestOrderCreateSchema>;
+
+export const StaffOrdersQuerySchema = z.object({
+  venueId: UuidSchema.optional(),
+  status: OrderStatusSchema.optional(),
+  tableId: UuidSchema.optional(),
+});
+
+export const StaffOrderConfirmSchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
+  stationOverrides: z
+    .array(
+      z.object({
+        orderItemId: UuidSchema,
+        stationId: UuidSchema,
+      }),
+    )
+    .optional(),
+});
+
+export const StaffOrderRejectSchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
+  reason: z.string().trim().min(1).max(240),
+  suggestedItemIds: z.array(UuidSchema).max(5).optional(),
+});
+
+export const StaffAssistedOrderCreateSchema = z.object({
+  tableId: UuidSchema,
+  items: z
+    .array(
+      z.object({
+        itemId: UuidSchema,
+        variantId: UuidSchema.nullable().optional(),
+        modifierIds: z.array(UuidSchema).max(30).default([]),
+        qty: z.number().int().min(1).max(99),
+        notes: z.string().trim().max(240).nullable().optional(),
+        course: z.number().int().min(1).max(5).default(1),
+      }),
+    )
+    .min(1)
+    .max(60),
+  autoFire: z.boolean().default(true),
+});
+
+export const OrderItemVoidSchema = z.object({
+  reason: z.string().trim().min(1).max(240),
+  comp: z.boolean().default(false),
+});
+
+export const TableTransferSchema = z.object({
+  toTableId: UuidSchema,
+});
+
+export const TableMergeSchema = z.object({
+  targetSessionId: UuidSchema,
+});
+
+export const TableStatusUpdateSchema = z.object({
+  status: z.enum(['free', 'occupied', 'needs_help', 'paying', 'dirty', 'blocked']),
+});
+
+export const StaffOrderItemViewSchema = OrderItemSummarySchema.extend({
+  stationId: UuidSchema.nullable(),
+  stationName: z.string().nullable(),
+  course: z.number().int().positive(),
+  firedAt: z.string().datetime({ offset: true }).nullable(),
+  voidReason: z.string().nullable(),
+});
+
+export const StaffOrderViewSchema = z.object({
+  id: UuidSchema,
+  venueId: UuidSchema,
+  sessionId: UuidSchema,
+  tableId: UuidSchema,
+  tableCode: z.string(),
+  tableLabel: z.string(),
+  number: z.string(),
+  roundNo: z.number().int().positive(),
+  status: OrderStatusSchema,
+  version: z.number().int().positive(),
+  subtotalMinor: z.number().int().nonnegative(),
+  taxMinor: z.number().int().nonnegative(),
+  totalMinor: z.number().int().nonnegative(),
+  currency: z.string(),
+  placedAt: z.string().datetime({ offset: true }),
+  confirmedAt: z.string().datetime({ offset: true }).nullable(),
+  rejectedReason: z.string().nullable(),
+  items: z.array(StaffOrderItemViewSchema),
+});
+export type StaffOrderView = z.infer<typeof StaffOrderViewSchema>;
