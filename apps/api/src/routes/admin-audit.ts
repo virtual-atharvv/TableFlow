@@ -33,7 +33,11 @@ export function registerAdminAuditRoutes(app: FastifyInstance, pool: pg.Pool): v
       schema: {
         tags: ['admin'],
         summary: 'List tenant audit logs (RBAC + RLS protected)',
-        querystring: CursorPaginationQuerySchema,
+        querystring: CursorPaginationQuerySchema.extend({
+          action: z.string().min(1).max(100).optional(),
+          entity: z.string().min(1).max(100).optional(),
+          entityId: z.string().min(1).max(120).optional(),
+        }),
         response: {
           200: z.object({
             items: z.array(AuditLogItemSchema),
@@ -52,7 +56,7 @@ export function registerAdminAuditRoutes(app: FastifyInstance, pool: pg.Pool): v
         });
       }
 
-      const { cursor, limit } = request.query;
+      const { cursor, limit, action, entity, entityId } = request.query;
       const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{
           id: string;
@@ -66,9 +70,12 @@ export function registerAdminAuditRoutes(app: FastifyInstance, pool: pg.Pool): v
           `SELECT id, actor_id, actor_type, action, entity, entity_id, created_at
            FROM audit_logs
            WHERE ($1::uuid IS NULL OR id < $1::uuid)
+             AND ($2::text IS NULL OR action = $2::text)
+             AND ($3::text IS NULL OR entity = $3::text)
+             AND ($4::text IS NULL OR entity_id = $4::text)
            ORDER BY id DESC
-           LIMIT $2`,
-          [cursor ?? null, limit + 1],
+           LIMIT $5`,
+          [cursor ?? null, action ?? null, entity ?? null, entityId ?? null, limit + 1],
         );
         return res.rows;
       });

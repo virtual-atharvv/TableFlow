@@ -15,6 +15,8 @@ import {
   SyncQuerySchema,
   TotpVerifyRequestSchema,
   translate,
+  getLocaleDirection,
+  listMessageKeys,
   uuidv7,
 } from '../index.js';
 
@@ -141,5 +143,18 @@ describe('events, env, schemas, and i18n', () => {
       '2026',
     );
     expect(pseudoLocalize('Order')).toBe('[!! Órdér !!]');
+    expect(getLocaleDirection('ar-SA')).toBe('rtl');
+    expect(getLocaleDirection('ur')).toBe('rtl');
+    expect(getLocaleDirection('en')).toBe('ltr');
+    expect(getLocaleDirection('hi')).toBe('ltr');
+
+    for (const key of listMessageKeys()) {
+      const enVal = translate('en', key);
+      const hiVal = translate('hi', key);
+      expect(enVal.length).toBeGreaterThan(0);
+      expect(hiVal.length).toBeGreaterThan(0);
+      expect(hiVal).not.toBe(key);
+      expect(pseudoLocalize(enVal).length).toBeGreaterThan(enVal.length);
+    }
   });
 });

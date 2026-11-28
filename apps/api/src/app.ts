@@ -33,6 +33,7 @@ import { OutboxPublisher } from './realtime/outbox-publisher.js';
 import { registerAdminAuditRoutes } from './routes/admin-audit.js';
 import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
 import { registerAdminFloorRoutes } from './routes/admin-floor.js';
+import { registerAdminOpsRoutes } from './routes/admin-ops.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBillingRoutes } from './routes/billing.js';
 import { registerDeviceRoutes } from './routes/devices.js';
@@ -235,6 +236,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerAuthRoutes(fastify, { pool, env, rateLimiter });
   registerDeviceRoutes(fastify, pool);
   registerAdminAuditRoutes(fastify, pool);
+  registerAdminOpsRoutes(fastify, pool);
   registerAdminCatalogRoutes(fastify, pool);
   registerAdminFloorRoutes(fastify, pool, env);
   registerPublicCatalogRoutes(fastify, pool);

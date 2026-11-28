@@ -452,4 +452,105 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(axeManager.violations).toEqual([]);
   });
+
+  it('supports Phase P10 Admin Deals Simulator, Reports CSV export, Settings & Audit filtering with zero axe violations', async () => {
+    const { container } = render(
+      <ConsoleShell
+        role="owner"
+        activePath="/admin"
+        initialCategories={[{ id: 'cat-1', name: 'Beverages' }]}
+        initialDeals={[
+          {
+            id: '019372a1-0000-7000-8000-000000000990',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            name: 'Happy Hour 20%',
+            type: 'happy_hour_price',
+            rule: { category: 'Beverages', percentOff: 20 },
+            schedule: { always: true },
+            stackable: true,
+            priority: 2,
+            activeFrom: null,
+            activeTo: null,
+            autoApply: true,
+          },
+        ]}
+        initialReport={{
+          venueId: '019372a1-0000-7000-8000-000000000010',
+          currency: 'INR',
+          windowDays: 30,
+          generatedAt: '2026-11-28T12:00:00.000Z',
+          summary: {
+            grossSalesMinor: 245000,
+            capturedRevenueMinor: 245000,
+            tipsMinor: 12500,
+            discountsMinor: 5000,
+            refundsMinor: 0,
+            compsMinor: 0,
+            ordersCount: 14,
+            closedBillsCount: 12,
+            avgCheckMinor: 20417,
+            abandonedBillsCount: 0,
+            tableTurnsCount: 12,
+          },
+          paymentMix: [{ method: 'card', count: 10, totalMinor: 200000 }],
+          dailySales: [{ day: '2026-11-28', ordersCount: 14, revenueMinor: 245000 }],
+          topItems: [{ itemId: 'i1', name: 'Masala Chai', qtySold: 22, revenueMinor: 209000 }],
+          speedOfService: { avgAcceptSeconds: 18, avgTicketSeconds: 310, avgWaiterAckSeconds: 24 },
+          reviews: { count: 4, avgRating: 4.5, urgentCount: 1 },
+          engagement: { loyaltyAccountsCount: 9, redemptionsCount: 3, gameRoomsCount: 6 },
+        }}
+        initialAuditLogs={[
+          {
+            id: '019372a1-0000-7000-8000-000000000991',
+            actorId: null,
+            actorType: 'user',
+            action: 'deal.create',
+            entity: 'deal',
+            entityId: '019372a1-0000-7000-8000-000000000990',
+            createdAt: '2026-11-28T10:00:00.000Z',
+          },
+          {
+            id: '019372a1-0000-7000-8000-000000000992',
+            actorId: null,
+            actorType: 'user',
+            action: 'settings.update',
+            entity: 'venue',
+            entityId: '019372a1-0000-7000-8000-000000000010',
+            createdAt: '2026-11-28T11:00:00.000Z',
+          },
+        ]}
+      />,
+    );
+
+    // 1. Deals & Simulator
+    fireEvent.click(screen.getByRole('tab', { name: 'Deals & Simulator' }));
+    fireEvent.change(screen.getByLabelText('Deal name'), { target: { value: 'Festive ₹50 Off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Deal' }));
+    expect(await screen.findByText(/Festive ₹50 Off/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Deal Simulator' }));
+    expect(screen.getByText(/Final Subtotal:/)).toBeTruthy();
+
+    // 2. Reports & CSV
+    fireEvent.click(screen.getByRole('tab', { name: 'Reports & CSV' }));
+    expect(screen.getByText(/Venue Analytics/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(screen.getByText(/CSV report exported/)).toBeTruthy();
+
+    // 3. Settings & Flags
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings & Flags' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Venue Settings' }));
+    expect(await screen.findByText(/Settings saved and audited/)).toBeTruthy();
+
+    // 4. Audit Log filtering
+    fireEvent.click(screen.getByRole('tab', { name: 'Audit Log' }));
+    fireEvent.change(screen.getByLabelText('Filter Action'), { target: { value: 'settings' } });
+    expect(screen.getByText(/settings\.update/)).toBeTruthy();
+    expect(screen.queryByText(/deal\.create/)).toBeNull();
+
+    const axeAdmin = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(axeAdmin.violations).toEqual([]);
+  });
 });

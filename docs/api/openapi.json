@@ -816,6 +816,36 @@
             "in": "query",
             "name": "limit",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "action",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "entity",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "entityId",
+            "required": false
           }
         ],
         "responses": {
@@ -880,6 +910,1409 @@
                     "nextCursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/deals": {
+      "get": {
+        "summary": "List venue deals and promo rules",
+        "tags": [
+          "admin-deals"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "venueId",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "deals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "venueId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "percent",
+                              "amount",
+                              "bundle",
+                              "bundle_fixed_price",
+                              "bogo",
+                              "happy_hour_price",
+                              "free_item_threshold"
+                            ]
+                          },
+                          "rule": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "schedule": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "stackable": {
+                            "type": "boolean"
+                          },
+                          "priority": {
+                            "type": "integer"
+                          },
+                          "activeFrom": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "activeTo": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "autoApply": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "venueId",
+                          "name",
+                          "type",
+                          "rule",
+                          "schedule",
+                          "stackable",
+                          "priority",
+                          "activeFrom",
+                          "activeTo",
+                          "autoApply"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "venueId",
+                    "deals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a promotional deal rule",
+        "tags": [
+          "admin-deals"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "percent",
+                      "amount",
+                      "bundle",
+                      "bundle_fixed_price",
+                      "bogo",
+                      "happy_hour_price",
+                      "free_item_threshold"
+                    ]
+                  },
+                  "rule": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "schedule": {
+                    "type": "object",
+                    "additionalProperties": {},
+                    "default": {}
+                  },
+                  "stackable": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 1000,
+                    "default": 0
+                  },
+                  "activeFrom": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "activeTo": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "autoApply": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "rule"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "percent",
+                        "amount",
+                        "bundle",
+                        "bundle_fixed_price",
+                        "bogo",
+                        "happy_hour_price",
+                        "free_item_threshold"
+                      ]
+                    },
+                    "rule": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "schedule": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "stackable": {
+                      "type": "boolean"
+                    },
+                    "priority": {
+                      "type": "integer"
+                    },
+                    "activeFrom": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "activeTo": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "autoApply": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "name",
+                    "type",
+                    "rule",
+                    "schedule",
+                    "stackable",
+                    "priority",
+                    "activeFrom",
+                    "activeTo",
+                    "autoApply"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/deals/{id}": {
+      "patch": {
+        "summary": "Update deal rule, priority, stacking, or schedule",
+        "tags": [
+          "admin-deals"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "percent",
+                      "amount",
+                      "bundle",
+                      "bundle_fixed_price",
+                      "bogo",
+                      "happy_hour_price",
+                      "free_item_threshold"
+                    ]
+                  },
+                  "rule": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "schedule": {
+                    "type": "object",
+                    "additionalProperties": {},
+                    "default": {}
+                  },
+                  "stackable": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 1000,
+                    "default": 0
+                  },
+                  "activeFrom": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "activeTo": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "autoApply": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "percent",
+                        "amount",
+                        "bundle",
+                        "bundle_fixed_price",
+                        "bogo",
+                        "happy_hour_price",
+                        "free_item_threshold"
+                      ]
+                    },
+                    "rule": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "schedule": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "stackable": {
+                      "type": "boolean"
+                    },
+                    "priority": {
+                      "type": "integer"
+                    },
+                    "activeFrom": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "activeTo": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "autoApply": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "name",
+                    "type",
+                    "rule",
+                    "schedule",
+                    "stackable",
+                    "priority",
+                    "activeFrom",
+                    "activeTo",
+                    "autoApply"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Soft-delete a deal",
+        "tags": [
+          "admin-deals"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/deals/simulate": {
+      "post": {
+        "summary": "Simulate \"What does this cart cost?\" against active venue deals and schedules",
+        "tags": [
+          "admin-deals"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "categoryName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "unitPriceMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "qty": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 50
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "name",
+                        "categoryName",
+                        "unitPriceMinor",
+                        "qty"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "originalSubtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalDiscountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "finalSubtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "appliedDeals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "dealId": {
+                            "type": "string"
+                          },
+                          "dealName": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "percent",
+                              "amount",
+                              "bundle",
+                              "bundle_fixed_price",
+                              "bogo",
+                              "happy_hour_price",
+                              "free_item_threshold"
+                            ]
+                          },
+                          "discountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "dealId",
+                          "dealName",
+                          "type",
+                          "discountMinor",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "originalSubtotalMinor",
+                    "totalDiscountMinor",
+                    "finalSubtotalMinor",
+                    "appliedDeals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/settings": {
+      "get": {
+        "summary": "Read venue configuration, branding, tax, service charge, and feature flags",
+        "tags": [
+          "admin-settings"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "venueId",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "defaultLocale": {
+                      "type": "string"
+                    },
+                    "supportedLocales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "brandTheme": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "receiptFooter": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "googlePlaceId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "features": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "orderMode": {
+                      "type": "string",
+                      "enum": [
+                        "staff_confirm",
+                        "auto_accept",
+                        "table_prepay"
+                      ]
+                    },
+                    "sessionJoinMode": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "staff_code",
+                        "host_approval"
+                      ]
+                    },
+                    "maxOpenOrdersPerSession": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "orderCooldownS": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 600
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3000
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5000
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5000
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "exclusive",
+                        "inclusive"
+                      ]
+                    },
+                    "rounding": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_unit"
+                      ]
+                    },
+                    "wifiGate": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "after_first_order",
+                        "after_payment"
+                      ]
+                    },
+                    "idleSessionMinutes": {
+                      "type": "integer",
+                      "minimum": 15,
+                      "maximum": 1440
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "venueId",
+                    "slug",
+                    "name",
+                    "timezone",
+                    "defaultLocale",
+                    "supportedLocales",
+                    "currency",
+                    "brandTheme",
+                    "receiptFooter",
+                    "googlePlaceId",
+                    "features",
+                    "orderMode",
+                    "sessionJoinMode",
+                    "maxOpenOrdersPerSession",
+                    "orderCooldownS",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "taxMode",
+                    "rounding",
+                    "wifiGate",
+                    "idleSessionMinutes",
+                    "paymentMethodsEnabled"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update venue settings and feature flags (audited)",
+        "tags": [
+          "admin-settings"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 80
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "hi"
+                    ]
+                  },
+                  "supportedLocales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "hi"
+                      ]
+                    },
+                    "minItems": 1
+                  },
+                  "brandTheme": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "receiptFooter": {
+                    "type": "string",
+                    "maxLength": 400,
+                    "nullable": true
+                  },
+                  "googlePlaceId": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "nullable": true
+                  },
+                  "features": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "orderMode": {
+                    "type": "string",
+                    "enum": [
+                      "staff_confirm",
+                      "auto_accept",
+                      "table_prepay"
+                    ]
+                  },
+                  "sessionJoinMode": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "staff_code",
+                      "host_approval"
+                    ]
+                  },
+                  "maxOpenOrdersPerSession": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "orderCooldownS": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  },
+                  "serviceChargeBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3000
+                  },
+                  "tipPresetsBps": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5000
+                    },
+                    "maxItems": 6
+                  },
+                  "tipDefaultBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000
+                  },
+                  "taxMode": {
+                    "type": "string",
+                    "enum": [
+                      "exclusive",
+                      "inclusive"
+                    ]
+                  },
+                  "rounding": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "nearest_unit"
+                    ]
+                  },
+                  "wifiGate": {
+                    "type": "string",
+                    "enum": [
+                      "always",
+                      "after_first_order",
+                      "after_payment"
+                    ]
+                  },
+                  "idleSessionMinutes": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 1440
+                  },
+                  "paymentMethodsEnabled": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 30
+                    },
+                    "minItems": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "defaultLocale": {
+                      "type": "string"
+                    },
+                    "supportedLocales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "brandTheme": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "receiptFooter": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "googlePlaceId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "features": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "orderMode": {
+                      "type": "string",
+                      "enum": [
+                        "staff_confirm",
+                        "auto_accept",
+                        "table_prepay"
+                      ]
+                    },
+                    "sessionJoinMode": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "staff_code",
+                        "host_approval"
+                      ]
+                    },
+                    "maxOpenOrdersPerSession": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "orderCooldownS": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 600
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3000
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5000
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5000
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "exclusive",
+                        "inclusive"
+                      ]
+                    },
+                    "rounding": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_unit"
+                      ]
+                    },
+                    "wifiGate": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "after_first_order",
+                        "after_payment"
+                      ]
+                    },
+                    "idleSessionMinutes": {
+                      "type": "integer",
+                      "minimum": 15,
+                      "maximum": 1440
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "venueId",
+                    "slug",
+                    "name",
+                    "timezone",
+                    "defaultLocale",
+                    "supportedLocales",
+                    "currency",
+                    "brandTheme",
+                    "receiptFooter",
+                    "googlePlaceId",
+                    "features",
+                    "orderMode",
+                    "sessionJoinMode",
+                    "maxOpenOrdersPerSession",
+                    "orderCooldownS",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "taxMode",
+                    "rounding",
+                    "wifiGate",
+                    "idleSessionMinutes",
+                    "paymentMethodsEnabled"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/reports": {
+      "get": {
+        "summary": "Analytics report: sales, tips, payment mix, speed of service, reviews & CSV export",
+        "tags": [
+          "admin-reports"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "venueId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            },
+            "in": "query",
+            "name": "days",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "default": "json"
+            },
+            "in": "query",
+            "name": "format",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "venueId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "windowDays": {
+                          "type": "integer"
+                        },
+                        "generatedAt": {
+                          "type": "string"
+                        },
+                        "summary": {
+                          "type": "object",
+                          "properties": {
+                            "grossSalesMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "capturedRevenueMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "tipsMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "discountsMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "refundsMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "compsMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "ordersCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "closedBillsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "avgCheckMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "abandonedBillsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "tableTurnsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "grossSalesMinor",
+                            "capturedRevenueMinor",
+                            "tipsMinor",
+                            "discountsMinor",
+                            "refundsMinor",
+                            "compsMinor",
+                            "ordersCount",
+                            "closedBillsCount",
+                            "avgCheckMinor",
+                            "abandonedBillsCount",
+                            "tableTurnsCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "paymentMix": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "method": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "totalMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "method",
+                              "count",
+                              "totalMinor"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "dailySales": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string"
+                              },
+                              "ordersCount": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "revenueMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "ordersCount",
+                              "revenueMinor"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "topItems": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "itemId": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "qtySold": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "revenueMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "itemId",
+                              "name",
+                              "qtySold",
+                              "revenueMinor"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "speedOfService": {
+                          "type": "object",
+                          "properties": {
+                            "avgAcceptSeconds": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "avgTicketSeconds": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "avgWaiterAckSeconds": {
+                              "type": "number",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "avgAcceptSeconds",
+                            "avgTicketSeconds",
+                            "avgWaiterAckSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "reviews": {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "avgRating": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "urgentCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "avgRating",
+                            "urgentCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "engagement": {
+                          "type": "object",
+                          "properties": {
+                            "loyaltyAccountsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "redemptionsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "gameRoomsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "loyaltyAccountsCount",
+                            "redemptionsCount",
+                            "gameRoomsCount"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "venueId",
+                        "currency",
+                        "windowDays",
+                        "generatedAt",
+                        "summary",
+                        "paymentMix",
+                        "dailySales",
+                        "topItems",
+                        "speedOfService",
+                        "reviews",
+                        "engagement"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
                 }
               }
             }

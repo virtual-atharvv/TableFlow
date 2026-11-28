@@ -3,11 +3,20 @@ import { z } from 'zod';
 export const SupportedLocaleSchema = z.enum(['en', 'hi']);
 export type SupportedLocale = z.infer<typeof SupportedLocaleSchema>;
 
+const RTL_LOCALES = new Set(['ar', 'he', 'ur', 'fa', 'ps', 'dv']);
+
+export function getLocaleDirection(locale: string): 'ltr' | 'rtl' {
+  const base = locale.split(/[-_]/)[0]?.toLowerCase() ?? 'en';
+  return RTL_LOCALES.has(base) ? 'rtl' : 'ltr';
+}
+
 const MESSAGES: Record<SupportedLocale, Record<string, string>> = {
   en: {
     'common.loading': 'Loading…',
     'common.retry': 'Retry',
     'common.offline': 'You are offline. Showing saved menu.',
+    'common.close': 'Close',
+    'common.save': 'Save',
     'guest.callWaiter': 'Call waiter',
     'guest.tableLabel': 'Table {table}',
     'guest.allergenDisclaimer':
@@ -24,11 +33,22 @@ const MESSAGES: Record<SupportedLocale, Record<string, string>> = {
     'guest.emptyCart': 'Your shared table cart is empty.',
     'guest.searchPlaceholder': 'Search dishes or ingredients…',
     'guest.ageCheckNotice': 'This order contains 21+ beverages. Staff will verify ID.',
+    'guest.payBill': 'Pay / Split Bill',
+    'guest.receiptAndReview': 'Receipt & Review',
+    'guest.wifiAndGames': 'Wi-Fi & Games',
+    'guest.reviewPrompt': 'How was your experience today?',
+    'guest.googleShare': 'Share on Google',
+    'admin.deals': 'Deals & Simulator',
+    'admin.reports': 'Reports & CSV',
+    'admin.settings': 'Settings & Flags',
+    'admin.auditLog': 'Audit Log',
   },
   hi: {
     'common.loading': 'लोड हो रहा है…',
     'common.retry': 'पुनः प्रयास करें',
     'common.offline': 'आप ऑफ़लाइन हैं। सहेजा गया मेनू दिखाया जा रहा है।',
+    'common.close': 'बंद करें',
+    'common.save': 'सहेजें',
     'guest.callWaiter': 'वेटर बुलाएँ',
     'guest.tableLabel': 'टेबल {table}',
     'guest.allergenDisclaimer':
@@ -45,8 +65,21 @@ const MESSAGES: Record<SupportedLocale, Record<string, string>> = {
     'guest.emptyCart': 'आपका साझा टेबल कार्ट खाली है।',
     'guest.searchPlaceholder': 'व्यंजन या सामग्री खोजें…',
     'guest.ageCheckNotice': 'इस ऑर्डर में 21+ पेय शामिल हैं। स्टाफ आईडी जाँच करेगा।',
+    'guest.payBill': 'बिल / भुगतान',
+    'guest.receiptAndReview': 'रसीद और समीक्षा',
+    'guest.wifiAndGames': 'वाई-फ़ाई और गेम्स',
+    'guest.reviewPrompt': 'आज आपका अनुभव कैसा रहा?',
+    'guest.googleShare': 'Google पर साझा करें',
+    'admin.deals': 'ऑफ़र और सिम्युलेटर',
+    'admin.reports': 'रिपोर्ट और CSV',
+    'admin.settings': 'सेटिंग्स और फ़्लैग्स',
+    'admin.auditLog': 'ऑडिट लॉग',
   },
 };
+
+export function listMessageKeys(): readonly string[] {
+  return Object.keys(MESSAGES.en);
+}
 
 export function translate(
   locale: SupportedLocale,

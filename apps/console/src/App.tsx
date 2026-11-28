@@ -2,6 +2,9 @@ import { useState } from 'react';
 import {
   hasPermission,
   Permission,
+  type AdminDealView,
+  type AdminReportResponse,
+  type AdminSettingsView,
   type BillView,
   type KdsTicketView,
   type Role,
@@ -11,10 +14,10 @@ import {
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import '@tableflow/ui/tokens.css';
-import {
-  AdminMenuManager,
-  type AdminCatalogCategory,
-  type AdminCatalogItem,
+import { AdminDashboard, type AdminAuditEntryView } from './components/AdminDashboard.js';
+import type {
+  AdminCatalogCategory,
+  AdminCatalogItem,
 } from './components/AdminMenuManager.js';
 import { CashierView, type CashierBillSummary } from './components/CashierView.js';
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
@@ -52,6 +55,10 @@ export function ConsoleShell({
   initialBills = [],
   initialSelectedBill = null,
   initialReviews = [],
+  initialDeals = [],
+  initialSettings,
+  initialReport,
+  initialAuditLogs = [],
   onNavigate,
 }: {
   readonly role?: Role;
@@ -66,6 +73,10 @@ export function ConsoleShell({
   readonly initialBills?: readonly CashierBillSummary[];
   readonly initialSelectedBill?: BillView | null;
   readonly initialReviews?: readonly StaffReviewAlertView[];
+  readonly initialDeals?: readonly AdminDealView[];
+  readonly initialSettings?: AdminSettingsView | undefined;
+  readonly initialReport?: AdminReportResponse | undefined;
+  readonly initialAuditLogs?: readonly AdminAuditEntryView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
@@ -155,9 +166,14 @@ export function ConsoleShell({
             }}
           />
         ) : activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
-          <AdminMenuManager
+          <AdminDashboard
+            role={role}
             items={items}
             categories={initialCategories}
+            initialDeals={initialDeals}
+            initialSettings={initialSettings}
+            initialReport={initialReport}
+            initialAuditLogs={initialAuditLogs}
             onToggle86={(itemId, nextAvail) => {
               setItems((prev) =>
                 prev.map((it) => (it.id === itemId ? { ...it, is_available: nextAvail } : it)),

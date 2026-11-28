@@ -31,3 +31,13 @@ _Last updated: 2026-11-28 (Phase P0)_
 | T10 | CSRF on cookie sessions | Cross-site form/fetch mutation | `SameSite=Lax`, `HttpOnly`, explicit CORS allow-list, Origin verification on state-changing cookie routes | P0 |
 | T11 | Secrets & PII exposure | DB dump or log leak | Env-only secrets (Zod-validated at boot), AES-256-GCM encryption at rest (`DATA_ENCRYPTION_KEY`) + blind index, pino PII redaction | P0 |
 | T12 | Realtime room eavesdropping / DoS | Joining another venue/session WS room or flooding | JWT/device/guest handshake auth, server-side per-room authorization check, payload size limits, per-room rate limits | P0 |
+| T13 | CSV formula injection & unauthorized analytics export | Leading `=`, `+`, `-`, `@` in menu/item names or missing audit | Formula neutralization (`'` prefix), `Permission.REPORTS_VIEW`, mandatory `'report.export'` entry in append-only `audit_logs` | P10 |
+| T14 | Cross-tenant IDOR on admin settings / deals | Supplying foreign `venueId` or `dealId` in authenticated staff call | Server `resolveVenueForTenant` + PG `FORCE ROW LEVEL SECURITY` (`404` on foreign IDs) tested in `admin-ops-security.integration.test.ts` | P10 |
+
+## 3. OWASP ASVS L2 Verification Checklist (Phase P10)
+
+- [x] V1/V2 Auth: Argon2id (`m=65536, t=3, p=1`), rotating refresh tokens w/ family revocation, TOTP MFA for privileged roles, lockout/rate-limit.
+- [x] V4 Access Control: Deny-by-default route policy auditor + `preHandler` RBAC + service-layer `assertPermission` + PostgreSQL `FORCE ROW LEVEL SECURITY`.
+- [x] V5 Validation & Output Encoding: Strict Zod request/response schemas, HTML escaping in dark-mode receipts, CSV formula escaping.
+- [x] V7/V8 Data Protection & Privacy: AES-256-GCM PII & Wi-Fi password encryption, HMAC-SHA256 QR/receipt tokens, PCI SAQ-A boundary (zero PAN/CVV), append-only financial/audit triggers.
+- [x] V14 Config & Headers: Fail-fast Zod env parsing at boot, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`.
