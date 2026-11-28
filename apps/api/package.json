@@ -25,6 +25,7 @@
     "@socket.io/redis-adapter": "8.3.0",
     "@tableflow/db": "workspace:*",
     "@tableflow/email": "workspace:^",
+    "@tableflow/games": "workspace:^",
     "@tableflow/payments": "workspace:^",
     "@tableflow/shared": "workspace:*",
     "dotenv": "16.4.7",

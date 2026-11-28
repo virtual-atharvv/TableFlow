@@ -2,9 +2,16 @@ import {
   type BillView,
   type EventEnvelope,
   type FeedbackCategory,
+  type GameMode,
+  type GameRoomView,
+  type GameType,
   type GuestCartStateResponse,
+  type GuestLoyaltySummary,
   type GuestReceiptStatus,
+  type GuestRedeemResult,
   type GuestReviewResult,
+  type GuestWifiView,
+  type LeaderboardEntry,
   type OrderSummary,
   type PaymentMethodName,
   type PublicMenuItem,
@@ -24,8 +31,15 @@ export type PublicMenu = PublicMenuResponse;
 export type {
   BillView,
   FeedbackCategory,
+  GameMode,
+  GameRoomView,
+  GameType,
+  GuestLoyaltySummary,
   GuestReceiptStatus,
+  GuestRedeemResult,
   GuestReviewResult,
+  GuestWifiView,
+  LeaderboardEntry,
   PaymentMethodName,
   PublicMenuItem,
   PublicModifierGroup,
@@ -413,4 +427,81 @@ export async function submitGuestFeedback(
     token,
     body: JSON.stringify(input),
   });
+}
+
+export async function fetchGuestWifi(token: string): Promise<GuestWifiView> {
+  return apiFetch('/v1/guest/wifi', { token });
+}
+
+export async function fetchGuestRewards(token: string): Promise<GuestLoyaltySummary> {
+  return apiFetch('/v1/guest/rewards', { token });
+}
+
+export async function optInGuestLoyalty(
+  token: string,
+  input: { readonly email?: string; readonly phone?: string; readonly marketingConsent?: boolean },
+): Promise<GuestLoyaltySummary> {
+  return apiFetch('/v1/guest/loyalty/opt-in', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(input),
+  });
+}
+
+export async function redeemGuestReward(
+  token: string,
+  rewardId: string,
+): Promise<GuestRedeemResult> {
+  return apiFetch(`/v1/guest/rewards/${encodeURIComponent(rewardId)}/redeem`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function createGuestGameRoom(
+  token: string,
+  gameType: GameType,
+  mode: GameMode,
+): Promise<GameRoomView> {
+  return apiFetch('/v1/guest/games/rooms', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ gameType, mode }),
+  });
+}
+
+export async function listGuestGameRooms(
+  token: string,
+): Promise<{ readonly rooms: readonly GameRoomView[] }> {
+  return apiFetch('/v1/guest/games/rooms', { token });
+}
+
+export async function joinGuestGameRoom(
+  token: string,
+  roomId: string,
+): Promise<GameRoomView> {
+  return apiFetch(`/v1/guest/games/${encodeURIComponent(roomId)}/join`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function makeGuestGameMove(
+  token: string,
+  roomId: string,
+  move: Record<string, unknown>,
+): Promise<GameRoomView> {
+  return apiFetch(`/v1/guest/games/${encodeURIComponent(roomId)}/move`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ move }),
+  });
+}
+
+export async function fetchGuestLeaderboard(
+  token: string,
+): Promise<{ readonly entries: readonly LeaderboardEntry[] }> {
+  return apiFetch('/v1/guest/games/leaderboard', { token });
 }

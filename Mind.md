@@ -1,9 +1,9 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-28T22:45:30+05:30 · Agent/session: Antigravity-01 · Commit: P8 complete (committing next)_
+_Last updated: 2026-11-28T23:12:30+05:30 · Agent/session: Antigravity-01 · Commit: P9 complete (committing next)_
 
 ## 0. TL;DR (3 lines max)
-**Phases P0–P8 (Foundation through Receipts/PDF & Non-Gated Reviews/Manager Alerts)** are complete and green (`pnpm build`, `typecheck`, `lint`, `91.48%` API cov, `75.21%` branches, real PG17 + worker + email/PDF + `axe-core` tests).
-Next up: **Phase P9 — Wi-Fi, Rewards, Games** (Wi-Fi config + gate rules `always|after_first_order|after_payment`, loyalty accounts + append-only `loyalty_ledger` earn/redeem/magic-link/phone-OTP-or-email, 4 pure deterministic games in `packages/games` — Trivia, Connect 4, Tic-Tac-Toe, Memory Match — w/ WS matchmaking, reconnect resync & leaderboards, Guest Engage sheet).
+**Phases P0–P9 (Foundation through Wi-Fi Gate, Loyalty Rewards & 4 Deterministic Realtime Games)** are complete and green (`pnpm build`, `typecheck`, `lint`, `91.42%` API lines / `75.1%` branches across 30 real PG17 + Socket.IO tests, `@tableflow/games` 5/5 + `fast-check`, `axe-core` clean).
+Next up: **Phase P10 — Admin completeness, reports, hardening** (pure Deals rule engine & simulator, Admin Reports + CSV export, Venue Settings & Engagement Admin UI, complete EN/HI + pseudo-localization/RTL smoke, IDOR/RBAC/tenant-isolation security matrix, k6 load/soak scripts, and chaos/NFR verification in `docs/`).
 Environment note: Docker and Redis server are absent on this host; `scripts/with-local-pg.sh` runs real local PostgreSQL 17.12 and `ALLOW_DEGRADED_REDIS=true` enables Redis-degraded fallback in dev.
 
 ---
@@ -31,15 +31,15 @@ flowchart LR
     P5["P5: Kitchen Display (KDS),\nTimers, Bump/Recall, Expo ✅"]
   end
 
-  subgraph ServiceMoney["Phase P6-P8: Floor, Pay, Close"]
+  subgraph ServiceMoney["Phase P6-P8: Floor, Pay, Close (DONE ✅)"]
     P6["P6: Call Waiter,\nLive SVG Floor Map, SLA ✅"]
     P7["P7: Bill Engine, Splits, Tip,\nStripe/Razorpay/Cash/Webhooks ✅"]
     P8["P8: Email Receipts (+PDF),\nReviews & Manager Alerts ✅"]
   end
 
   subgraph PolishLaunch["Phase P9-P11: Engage & Ship"]
-    P9["P9: Wi-Fi Gate,\nLoyalty Ledger & 4 Games (NEXT ▶)"]
-    P10["P10: Deals Builder, Reports,\ni18n/RTL, A11y, k6, Chaos"]
+    P9["P9: Wi-Fi Gate,\nLoyalty Ledger & 4 Games ✅"]
+    P10["P10: Deals Builder, Reports,\ni18n/RTL, A11y, k6, Chaos (NEXT ▶)"]
     P11["P11: Prod IaC, Restore Drill,\nRunbooks & Launch Sign-Off"]
   end
 
@@ -58,14 +58,14 @@ flowchart LR
   style P6 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P7 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P8 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
-  style P9 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
-  style P10 fill:#e5e7eb,color:#374151,stroke:#9ca3af
+  style P9 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
+  style P10 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
   style P11 fill:#e5e7eb,color:#374151,stroke:#9ca3af
 ```
 
 ### Overall Progress Snapshot
 ```text
-Overall Completion: [███████████████░░░░░]  75% (P0–P8 DONE · Starting P9)
+Overall Completion: [█████████████████░░░]  83% (10/12 Phases DONE: P0–P9 · Starting P10)
 
 Phases:
   [✓] P0  Foundation (Monorepo, Config, Shared, DB+RLS, API+Auth+WS+Outbox, CI)
@@ -77,28 +77,28 @@ Phases:
   [✓] P6  Call waiter & live floor map
   [✓] P7  Billing, split, tip, payments
   [✓] P8  Receipts & reviews
-  [▶] P9  Wi-Fi, Rewards, Games
-  [ ] P10 Admin completeness, reports, hardening
+  [✓] P9  Wi-Fi, Rewards, Games
+  [▶] P10 Admin completeness, reports, hardening
   [ ] P11 Launch readiness
 
 Modules & Apps Status:
   [✓] packages/config     [✓] packages/shared (bill+routing+kds+eng) [✓] packages/db (RLS + 0003 migr + §21 seed)
-  [✓] apps/api (91.48%)   [✓] apps/worker (receipts+backoff)          [✓] apps/guest (PWA + /r/[token])
+  [✓] apps/api (91.42%)   [✓] apps/worker (receipts+backoff)          [✓] apps/guest (PWA + Engage + /r + /tv)
   [✓] apps/console (Cashier+Reviews+KDS+Orders+LiveFloor+Admin)       [✓] packages/ui
   [✓] packages/payments (Stripe+Razorpay+Mock+Manual)                 [✓] packages/email (EN/HI HTML+PDF+tokens)
-  [✓] packages/games
+  [✓] packages/games (TTT, Connect4, Trivia, Memory + fast-check)
 
 Features (F1–F12):
   F1 QR/Sessions [█]  F2 Menu [█]      F3 Cart/Order [█]  F4 Staff Ops [█]
-  F5 KDS [█]          F6 Engage [░]    F7 Floor/Help [█]  F8 Billing/Pay [█]
+  F5 KDS [█]          F6 Engage [█]    F7 Floor/Help [█]  F8 Billing/Pay [█]
   F9 Receipts/Rev [█] F10 Console [█]  F11 Admin [▓]      F12 Notify [▓]
 ```
 
 ---
 
 ## 1. CURRENT STATE
-- Current phase: `P8 — Receipts & reviews` · Status: `done` (Transitioning to `P9 — Wi-Fi, Rewards, Games`)
-- Last green build: local working tree (committing P8 next) · Test counts: API `28` tests (`10` files, `91.48%` lines/stmts, `75.21%` branches, `98.01%` funcs) + Console `8` tests + Guest `3` tests + Shared `40` tests + DB `5` tests + Payments `3` tests + Email `3` tests + Worker `2` tests + UI/Games all green
+- Current phase: `P9 — Wi-Fi, Rewards, Games` · Status: `done` (Transitioning to `P10 — Admin completeness, reports, hardening`)
+- Last green build: local working tree (committing P9 next) · Test counts: API `30` tests (`11` files, `91.42%` lines/stmts, `75.1%` branches, `98.13%` funcs) + Shared `40` tests (`11` files) + Games `5` tests (`1` file, 200-run `fast-check`) + Console `8` tests + Guest `3` tests (`2` files) + Payments `3` tests + Email `3` tests (`2` files) + Worker `2` tests (`2` files) + UI `2` tests + DB `5` tests (`1` unit + `4` integration)
 - Running locally with: `./scripts/with-local-pg.sh ./node_modules/.bin/pnpm dev` (ports: guest `3000`, console `5173`, api `4000`)
 
 ---
@@ -114,26 +114,28 @@ Features (F1–F12):
 | P5 — Kitchen Display System | done | yes | Commit `15a6b0b`: `packages/shared/src/kds.ts` + `kds.test.ts` (SLA color timers/thresholds), `apps/api/src/routes/kds.ts` + `devices.ts` (`/v1/devices`, `/v1/admin/stations`, `/v1/admin/routing-rules`, `/v1/kds/tickets`, `start-preparing`/`bump`/`recall`/`serve` w/ station isolation), `apps/api/src/__tests__/kds.integration.test.ts` (E2E Guest->Confirm->KDS->Ready->Recall->Serve + disconnect `/v1/sync` reconnect chaos test), `apps/console/src/components/KdsBoard.tsx` (+ axe) |
 | P6 — Call waiter & live floor map | done | yes | Commit `cc8bf06`: `packages/shared/src/schemas/service-request.ts`, `apps/api/src/routes/service-requests.ts` (`POST /v1/guest/service-requests` w/ coalescing + 30s cooldown, `GET /v1/service-requests`, `ack`, `resolve`, `GET /v1/floor/live`, `escalateOverdueServiceRequests` SLA escalator), `apps/api/src/__tests__/service-requests.integration.test.ts`, Guest `CallWaiterSheet` + Console live `FloorEditor` (+ axe) |
 | P7 — Billing, split, tip, payments | done | yes | Commit `6379881`: `packages/shared/src/bill.ts` (99.32% cov, 10k `fast-check`), `packages/payments` (Mock/Manual/Stripe/Razorpay HMAC webhooks), `apps/api/src/routes/billing.ts` + `billing-sync.ts` + `billing.integration.test.ts` (92.44% cov, claim locks, 409 version mismatch, Idempotency-Key, 5 split modes, webhooks + out-of-order + dedupe, session close -> `closed`/`dirty`, Cashier capture/adjust/void/refund/reconcile, stale job), Guest `BillAndPaySheet` + Console `CashierView` (+ axe) |
-| P8 — Receipts & reviews | done | yes | Migration `0003_p8_receipt_delivery`, `packages/email` (EN/HI dark-mode HTML, XSS escape, plain-text alt, `%PDF-1.4` generator, compact 90d HMAC tokens, `ResendEmailProvider`/`SmtpEmailProvider`/`InMemoryEmailProvider`), `apps/worker/src/receipts.ts` (exponential backoff max 8 attempts + PDF send), `apps/api/src/routes/receipts-reviews.ts` + `receipts-reviews.integration.test.ts` (93.08% cov: `/v1/guest/receipt*`, `/v1/r/:token` JSON/PDF, `/resend`, signed `/v1/webhooks/email`, `/v1/guest/reviews` w/ 1-time points & <= 3 urgent manager alert + zero review-gating, `/v1/guest/feedback`, `/v1/reviews`), Guest `ReceiptAndReviewSheet` & `/r/[token]` + Console Manager Alerts (+ axe) |
-| P9 — Wi-Fi, Rewards, Games | not-started | no | — |
+| P8 — Receipts & reviews | done | yes | Commit `3ec0b41`: Migration `0003_p8_receipt_delivery`, `packages/email` (EN/HI dark-mode HTML, XSS escape, plain-text alt, `%PDF-1.4` generator, compact 90d HMAC tokens, `ResendEmailProvider`/`SmtpEmailProvider`/`InMemoryEmailProvider`), `apps/worker/src/receipts.ts` (exponential backoff max 8 attempts + PDF send), `apps/api/src/routes/receipts-reviews.ts` + `receipts-reviews.integration.test.ts` (93.08% cov: `/v1/guest/receipt*`, `/v1/r/:token` JSON/PDF, `/resend`, signed `/v1/webhooks/email`, `/v1/guest/reviews` w/ 1-time points & <= 3 urgent manager alert + zero review-gating, `/v1/guest/feedback`, `/v1/reviews`), Guest `ReceiptAndReviewSheet` & `/r/[token]` + Console Manager Alerts (+ axe) |
+| P9 — Wi-Fi, Rewards, Games | done | yes | `packages/games` (`TicTacToeEngine`, `Connect4Engine`, `TriviaEngine`, `MemoryEngine`, seeded determinism + 200-run `fast-check` + redaction, 5/5 tests), `apps/api/src/routes/engagement.ts` + `gateway.ts`/`sync.ts` `game:<roomId>` authZ + `engagement.integration.test.ts` (90.58% lines / 71.92% branches / 100% funcs: `wifi_gate` policies `after_first_order`/`after_payment`/`always`, loyalty opt-in + atomic redeem + bill auto-discount + stock exhaustion, cross-table Socket.IO gameplay + `/v1/sync` reconnect + winner daily-capped points + solo/lobby/error paths), `apps/guest` `EngageSheet` & `/tv/leaderboard` + `GuestDiningApp.test.tsx` (`axe-core` clean) |
 | P10 — Admin completeness, reports, hardening | not-started | no | — |
 | P11 — Launch readiness | not-started | no | — |
 
 ---
 
 ## 3. NEXT ACTION
-Implement Phase P9 — Wi-Fi, Rewards, Games:
-1. Build 4 pure deterministic game engines in `packages/games` (`Trivia`, `Connect 4`, `Tic-Tac-Toe`, `Memory Match` + seeded PRNG & server-authoritative move/scoring validator + win points hook + full unit coverage).
-2. Add API endpoints (`routes/engagement.ts`):
-   - `GET /v1/guest/wifi` enforcing `venue_settings.wifi_gate` (`always | after_first_order | after_payment`) + admin `/v1/admin/wifi` rotation/config
-   - Loyalty & Rewards: `GET /v1/guest/rewards`, `POST /v1/guest/rewards/:id/redeem` (atomic stock/points check, unique promo code, idempotent append-only `loyalty_ledger`, bill discount application), guest phone/email loyalty lookup/opt-in, admin `/v1/admin/rewards`
-   - Games: `/v1/guest/games/*` (create/join room solo, table, or venue cross-table matchmaking), Socket.IO `game:<roomId>` state sync + reconnect recovery, `POST /v1/guest/games/:roomId/move`, `GET /v1/guest/games/leaderboard` (+ periodic winner points credit capped daily).
-3. Add Guest Engage hub UI (`EngageSheet.tsx`: Wi-Fi reveal/QR copy, Loyalty Wallet + Rewards Redeem, 4 Playable Table Games + Live Leaderboard + `axe-core` clean) and Admin Engagement config.
+Implement Phase P10 — Admin completeness, reports & hardening:
+1. Build pure deterministic Deals rule evaluation & cart discount simulator (`packages/shared/src/deals.ts` + schemas + unit & `fast-check` tests).
+2. Add Admin completeness REST routes (`apps/api/src/routes/admin-ops.ts`, registered in `apps/api/src/app.ts` + `admin-audit.ts` filter enhancements):
+   - `/v1/admin/deals` CRUD + `POST /v1/admin/deals/simulate`
+   - `GET`/`PATCH /v1/admin/settings` (venue branding/tax/service charge/tip presets/orderMode/sessionJoinMode/wifiGate/features/googlePlaceId)
+   - `GET /v1/admin/reports` (sales by day/category/item, tips, payment mix, refunds/comps, speed-of-service accept/ticket/waiter times, reviews, loyalty/games usage) + `?format=csv` export
+   - `GET /v1/admin/audit` filtering (`action`, `entity`)
+3. Add Console Admin Dashboard sub-tabs (`apps/console/src/components/AdminDashboard.tsx` inside `/admin`: Menu, Deals Builder & Simulator, Reports & CSV, Audit Log, Settings & Engagement) + `App.test.tsx` & `axe-core` tests.
+4. Expand EN/HI + `pseudoLocalize`/RTL checks, RBAC/IDOR/tenant-isolation security matrix (`admin-ops-security.integration.test.ts`), k6 full dining flow script (`tests/load/k6-dining-flow.js`), and NFR/chaos verification report in `docs/`.
 
 ---
 
 ## 4. IN-FLIGHT / UNCOMMITTED
-- None (Phase P8 verified cleanly and committing on `main`).
+- None once Phase P9 commits cleanly on `main`.
 
 ---
 
@@ -184,20 +186,23 @@ Implement Phase P9 — Wi-Fi, Rewards, Games:
 - `2026-11-28`: P4 added pure `evaluateStationRouting` (`packages/shared/src/routing.ts`), `GET /v1/orders`, `POST /v1/orders` (staff-assisted), `POST /v1/orders/:id/confirm` (double-confirm `FOR UPDATE` + station routing + KDS ticket outbox), `POST /v1/orders/:id/reject`, `POST /v1/order-items/:id/void` (`ITEM_VOID_SERVED` RBAC + subtotal/order status derivation), `/v1/sessions/:id/transfer|merge`, `PATCH /v1/tables/:id/status`, and Console `StaffOrdersInbox`.
 - `2026-11-28`: P5 added `computeKdsTimerState` (`packages/shared/src/kds.ts`), `GET /v1/devices`, `/v1/admin/stations`, `/v1/admin/routing-rules`, `GET /v1/kds/tickets`, `POST /v1/kds/items/:id/{start-preparing,bump,recall,serve}`, and Console dark-mode `KdsBoard` (`/kds` view w/ allergy alert, timers, Expo, wake lock).
 - `2026-11-28`: P6 added `POST /v1/guest/service-requests` (coalescing + 30s cooldown), `GET /v1/service-requests`, `/ack`, `/resolve`, `GET /v1/floor/live`, `escalateOverdueServiceRequests` SLA escalator, Guest `CallWaiterSheet`, and Console live SVG `FloorEditor` call badges & queue.
-- `2026-11-28`: P7 added pure `calculateBill` & `calculateBillSplitAmount` (`packages/shared/src/bill.ts`), `StripePaymentProvider`/`RazorpayPaymentProvider`/`MockPaymentProvider`/`ManualPaymentProvider` (`packages/payments`), `/v1/guest/bill*`, `POST /v1/guest/bill/payments/intent` (`Idempotency-Key` + 409 version guard + 120s claim locks), encapsulated raw-body `POST /v1/webhooks/:provider`, `/v1/bills*`, `/v1/cashier/*` (cash capture, adjust, void, refund, EOD reconciliation), `reconcileStalePendingPayments`, Guest `BillAndPaySheet`, and Console `CashierView`.- `2026-11-28`: P8 added migration `0003_p8_receipt_delivery`, localized EN/HI receipt HTML/text/`%PDF-1.4` & 90d compact HMAC tokens (`packages/email`), BullMQ worker exponential backoff dispatcher (`apps/worker`), `/v1/guest/receipt*`, `/v1/r/:token` (JSON/PDF), `/v1/cashier/receipts/:id/resend`, `/v1/webhooks/email`, `/v1/guest/reviews` (1-time loyalty award + `<= 3` star urgent alert + zero review-gating), `/v1/guest/feedback`, `/v1/reviews`, Guest `ReceiptAndReviewSheet` & `/r/[token]`, and Console urgent review alerts.
+- `2026-11-28`: P7 added pure `calculateBill` & `calculateBillSplitAmount` (`packages/shared/src/bill.ts`), `StripePaymentProvider`/`RazorpayPaymentProvider`/`MockPaymentProvider`/`ManualPaymentProvider` (`packages/payments`), `/v1/guest/bill*`, `POST /v1/guest/bill/payments/intent` (`Idempotency-Key` + 409 version guard + 120s claim locks), encapsulated raw-body `POST /v1/webhooks/:provider`, `/v1/bills*`, `/v1/cashier/*` (cash capture, adjust, void, refund, EOD reconciliation), `reconcileStalePendingPayments`, Guest `BillAndPaySheet`, and Console `CashierView`.
+- `2026-11-28`: P8 added migration `0003_p8_receipt_delivery`, localized EN/HI receipt HTML/text/`%PDF-1.4` & 90d compact HMAC tokens (`packages/email`), BullMQ worker exponential backoff dispatcher (`apps/worker`), `/v1/guest/receipt*`, `/v1/r/:token` (JSON/PDF), `/v1/cashier/receipts/:id/resend`, `/v1/webhooks/email`, `/v1/guest/reviews` (1-time loyalty award + `<= 3` star urgent alert + zero review-gating), `/v1/guest/feedback`, `/v1/reviews`, Guest `ReceiptAndReviewSheet` & `/r/[token]`, and Console urgent review alerts.
+- `2026-11-28`: P9 added pure deterministic game engines (`packages/games`: `TicTacToeEngine`, `Connect4Engine`, `TriviaEngine`, `MemoryEngine`, redaction, AI solo opponents), P9 Zod schemas (`packages/shared/src/schemas/engagement.ts`), `GET /v1/guest/wifi`, `PUT /v1/admin/wifi`, `GET /v1/guest/rewards`, `POST /v1/guest/loyalty/opt-in`, `POST /v1/guest/rewards/:id/redeem` (bill auto-discount + fraud cap), `POST /v1/admin/rewards`, `/v1/guest/games/*` + Socket.IO `game:<roomId>` authZ & `/v1/sync`, `GET /v1/guest/games/leaderboard`, `GET /v1/public/venues/:slug/leaderboard`, Guest `EngageSheet`, and `/tv/leaderboard`.
 
 ---
 
 ## 11. TEST & PERF EVIDENCE
-- **@tableflow/shared**: 11 test files, 40 unit + property tests (`bill` 99.32% w/ 10k `fast-check` runs, `catalog`, `ordering`, `routing`, `kds`, `state-machines`, `money`, `rbac`, `i18n`, `events`, `id`; **99.62%** total lines).
+- **@tableflow/shared**: 11 test files, 40 unit + property tests (`bill` 99.32% w/ 10k `fast-check` runs, `catalog`, `ordering`, `routing`, `kds`, `state-machines`, `money`, `rbac`, `i18n`, `events`, `id`).
+- **@tableflow/games**: 1 test file, 5 unit + property tests (`TicTacToeEngine`, `Connect4Engine`, `TriviaEngine`, `MemoryEngine`, seeded determinism + 200-run `fast-check`, answer/deck redaction).
 - **@tableflow/payments**: 1 test file, 3 tests (Mock, Manual, Stripe `t=...,v1=`, Razorpay `X-Razorpay-Signature` HMAC).
 - **@tableflow/email**: 2 test files, 3 tests (EN/HI HTML+PDF receipt rendering, XSS escape, 90d tokens, AES-GCM field decrypt).
 - **@tableflow/worker**: 2 test files, 2 tests (BullMQ queues + receipt email retry exponential backoff -> max 8 failed + PDF dispatch).
 - **@tableflow/db**: 2 test files, 5 tests (1 unit + 4 real PG17 RLS/trigger/index integration tests).
-- **@tableflow/api**: 10 test files, 28 tests (6 unit + 22 real PG17 integration tests) — **91.48%** lines/stmts, **75.21%** branches, **98.01%** functions (`receipts-reviews.ts`: **93.08%** lines, `75.63%` branches).
-- **@tableflow/guest**: 2 test files, 3 tests (`GuestLandingView` + `GuestDiningApp` full dine->pay->receipt->review flow w/ non-gated Google link & `axe-core` clean).
+- **@tableflow/ui**: 1 test file, 2 tests.
+- **@tableflow/api**: 11 test files, 30 tests (6 unit + 24 real PG17 integration tests) — **91.42%** lines/stmts, **75.1%** branches, **98.13%** functions (`engagement.ts`: **90.58%** lines, `71.92%` branches, `100%` funcs).
+- **@tableflow/guest**: 2 test files, 3 tests (`GuestLandingView` + `GuestDiningApp` full dine->pay->receipt->review->engage flow w/ Wi-Fi, Loyalty Redeem, Tic-Tac-Toe, non-gated Google link & `axe-core` clean).
 - **@tableflow/console**: 1 test file, 8 tests (RBAC nav + Admin Menu + Live SVG `FloorEditor` + `StaffOrdersInbox` + `KdsBoard` + `CashierView` w/ Urgent Reviews & `axe-core` clean).
-- **@tableflow/ui**, **@tableflow/games**: all passing.
 
 ---
 

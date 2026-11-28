@@ -65,6 +65,9 @@ importers:
       '@tableflow/email':
         specifier: workspace:^
         version: link:../../packages/email
+      '@tableflow/games':
+        specifier: workspace:^
+        version: link:../../packages/games
       '@tableflow/payments':
         specifier: workspace:^
         version: link:../../packages/payments

@@ -38,6 +38,7 @@ function isActorAuthorizedForRoom(
   actor: SocketActor,
   room: string,
   venueBelongsToTenant: boolean,
+  guestGameAllowed: boolean,
 ): boolean {
   const parsed = parseRoom(room);
   if (parsed === null) {
@@ -53,6 +54,9 @@ function isActorAuthorizedForRoom(
     }
     if (parsed.kind === 'venue_channel' && parsed.channel === 'menu') {
       return parsed.venueId === actor.venueId;
+    }
+    if (parsed.kind === 'game') {
+      return guestGameAllowed;
     }
     return false;
   }
@@ -182,6 +186,7 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
         }
 
         let venueBelongsToTenant = false;
+        let guestGameAllowed = false;
         if (parsed.kind === 'venue_channel' || parsed.kind === 'station') {
           const venueId = parsed.venueId;
           const actorTenantId = data.actor.tenantId;
@@ -192,9 +197,24 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
             );
             return res.rows.length > 0;
           });
+        } else if (parsed.kind === 'game' && data.actor.kind === 'guest') {
+          const roomId = parsed.gameRoomId;
+          const guestActor = data.actor;
+          guestGameAllowed = await withSystemDb(deps.pool, async (client) => {
+            const res = await client.query<{ id: string }>(
+              `SELECT gr.id
+               FROM game_rooms gr
+               LEFT JOIN game_players gp ON gp.room_id = gr.id AND gp.participant_id = $3
+               WHERE gr.id = $1 AND gr.venue_id = $2
+                 AND (gp.participant_id IS NOT NULL OR gr.status = 'lobby')
+               LIMIT 1`,
+              [roomId, guestActor.venueId, guestActor.participantId],
+            );
+            return res.rows.length > 0;
+          });
         }
 
-        if (!isActorAuthorizedForRoom(data.actor, room, venueBelongsToTenant)) {
+        if (!isActorAuthorizedForRoom(data.actor, room, venueBelongsToTenant, guestGameAllowed)) {
           ack?.({ ok: false, error: 'Forbidden room' });
           return;
         }

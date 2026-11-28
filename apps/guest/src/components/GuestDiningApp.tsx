@@ -9,7 +9,13 @@ import {
   type BillView,
   type EventEnvelope,
   type FeedbackCategory,
+  type GameMode,
+  type GameRoomView,
+  type GameType,
+  type GuestLoyaltySummary,
   type GuestReceiptStatus,
+  type GuestWifiView,
+  type LeaderboardEntry,
   type PaymentMethodName,
   type ServiceRequestType,
   type SplitMode,
@@ -19,17 +25,26 @@ import { Button } from '@tableflow/ui';
 import {
   cancelGuestOrder,
   claimGuestBillLine,
+  createGuestGameRoom,
   createGuestPaymentIntent,
   createHostJoinRequest,
   fetchGuestBill,
   fetchGuestCartState,
+  fetchGuestLeaderboard,
   fetchGuestReceiptStatus,
+  fetchGuestRewards,
   fetchGuestSessionSnapshot,
+  fetchGuestWifi,
   fetchPublicMenu,
   fetchPublicVenue,
   getApiBaseUrl,
   GuestApiError,
+  joinGuestGameRoom,
+  listGuestGameRooms,
   loadStoredGuestToken,
+  makeGuestGameMove,
+  optInGuestLoyalty,
+  redeemGuestReward,
   removeGuestCartItem,
   resolveTableSession,
   saveStoredGuestToken,
@@ -62,6 +77,7 @@ import {
 import { BillAndPaySheet } from './BillAndPaySheet';
 import { CallWaiterSheet } from './CallWaiterSheet';
 import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
+import { EngageSheet } from './EngageSheet';
 import { ItemDetailSheet } from './ItemDetailSheet';
 import { ReceiptAndReviewSheet } from './ReceiptAndReviewSheet';
 
@@ -114,7 +130,30 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
   const [bill, setBill] = useState<BillView | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptStatus, setReceiptStatus] = useState<GuestReceiptStatus | null>(null);
+  const [engageOpen, setEngageOpen] = useState(false);
+  const [wifiState, setWifiState] = useState<GuestWifiView | null>(null);
+  const [loyaltyState, setLoyaltyState] = useState<GuestLoyaltySummary | null>(null);
+  const [gameRooms, setGameRooms] = useState<readonly GameRoomView[]>([]);
+  const [activeGameRoom, setActiveGameRoom] = useState<GameRoomView | null>(null);
+  const [leaderboard, setLeaderboard] = useState<readonly LeaderboardEntry[]>([]);
   const [waiterOpen, setWaiterOpen] = useState(false);
+
+  const hydrateEngage = useCallback(async (token: string) => {
+    try {
+      const [w, rw, rms, lb] = await Promise.all([
+        fetchGuestWifi(token),
+        fetchGuestRewards(token),
+        listGuestGameRooms(token),
+        fetchGuestLeaderboard(token),
+      ]);
+      setWifiState(w);
+      setLoyaltyState(rw);
+      setGameRooms(rms.rooms);
+      setLeaderboard(lb.entries);
+    } catch {
+      // ignore if engagement endpoints unavailable in standalone mocks
+    }
+  }, []);
   const [waiterStatusMsg, setWaiterStatusMsg] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiErrorPayload | null>(null);
 
@@ -645,7 +684,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <Button
               variant="secondary"
               aria-label="Toggle language"
@@ -653,6 +692,17 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             >
               {locale === 'en' ? 'हिन्दी' : 'EN'}
             </Button>
+            {guestToken !== null ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void hydrateEngage(guestToken);
+                  setEngageOpen(true);
+                }}
+              >
+                Wi-Fi & Games
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               onClick={() => {
@@ -1030,6 +1080,49 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
                 ? 'Request already open — your server has been reminded.'
                 : 'Server notified! Help is on the way.',
             );
+          }}
+        />
+      ) : null}
+
+      {engageOpen && guestToken !== null ? (
+        <EngageSheet
+          wifi={wifiState}
+          loyalty={loyaltyState}
+          rooms={gameRooms}
+          activeRoom={activeGameRoom}
+          leaderboard={leaderboard}
+          onClose={() => {
+            setEngageOpen(false);
+          }}
+          onRefreshWifi={async () => {
+            const w = await fetchGuestWifi(guestToken);
+            setWifiState(w);
+          }}
+          onOptInLoyalty={async (email) => {
+            const nextL = await optInGuestLoyalty(guestToken, { email, marketingConsent: true });
+            setLoyaltyState(nextL);
+          }}
+          onRedeemReward={async (rewardId) => {
+            const res = await redeemGuestReward(guestToken, rewardId);
+            await Promise.all([hydrateEngage(guestToken), refreshBill(guestToken)]);
+            return res;
+          }}
+          onStartGame={async (gameType: GameType, mode: GameMode) => {
+            const rm = await createGuestGameRoom(guestToken, gameType, mode);
+            setActiveGameRoom(rm);
+            await hydrateEngage(guestToken);
+          }}
+          onJoinGame={async (roomId) => {
+            const rm = await joinGuestGameRoom(guestToken, roomId);
+            setActiveGameRoom(rm);
+            await hydrateEngage(guestToken);
+          }}
+          onMakeMove={async (roomId, move) => {
+            const rm = await makeGuestGameMove(guestToken, roomId, move);
+            setActiveGameRoom(rm);
+            if (rm.status === 'finished') {
+              await hydrateEngage(guestToken);
+            }
           }}
         />
       ) : null}

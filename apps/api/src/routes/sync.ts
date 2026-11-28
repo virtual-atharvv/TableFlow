@@ -54,12 +54,28 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
       }
 
       if (guest !== undefined) {
+        let guestGameOk = false;
+        if (parsedRoom.kind === 'game') {
+          guestGameOk = await withTenantDb(pool, guest.tenantId, async (client) => {
+            const gRes = await client.query<{ id: string }>(
+              `SELECT gr.id
+               FROM game_rooms gr
+               LEFT JOIN game_players gp ON gp.room_id = gr.id AND gp.participant_id = $3
+               WHERE gr.id = $1 AND gr.venue_id = $2
+                 AND (gp.participant_id IS NOT NULL OR gr.status = 'lobby')
+               LIMIT 1`,
+              [parsedRoom.gameRoomId, guest.venueId, guest.participantId],
+            );
+            return gRes.rows.length > 0;
+          });
+        }
         const guestAllowed =
           (parsedRoom.kind === 'session' && parsedRoom.sessionId === guest.sessionId) ||
           (parsedRoom.kind === 'table' && parsedRoom.tableId === guest.tableId) ||
           (parsedRoom.kind === 'venue_channel' &&
             parsedRoom.channel === 'menu' &&
-            parsedRoom.venueId === guest.venueId);
+            parsedRoom.venueId === guest.venueId) ||
+          guestGameOk;
         if (!guestAllowed) {
           throw new AppError({
             code: ErrorCode.AUTH_FORBIDDEN,

@@ -122,3 +122,141 @@ export const StaffReviewAlertViewSchema = z.object({
   ),
 });
 export type StaffReviewAlertView = z.infer<typeof StaffReviewAlertViewSchema>;
+
+// ---------------------------------------------------------------------------
+// Phase P9: Wi-Fi, Loyalty / Rewards, & Deterministic Games
+// ---------------------------------------------------------------------------
+
+export const WifiGateModeSchema = z.enum(['always', 'after_first_order', 'after_payment']);
+export type WifiGateMode = z.infer<typeof WifiGateModeSchema>;
+
+export const GuestWifiViewSchema = z.object({
+  configured: z.boolean(),
+  unlocked: z.boolean(),
+  gateMode: WifiGateModeSchema,
+  unlockReason: z.string().nullable(),
+  ssid: z.string().nullable(),
+  password: z.string().nullable(),
+  security: z.string().nullable(),
+  hidden: z.boolean(),
+  qrPayload: z.string().nullable(),
+});
+export type GuestWifiView = z.infer<typeof GuestWifiViewSchema>;
+
+export const AdminWifiUpdateSchema = z.object({
+  venueId: UuidSchema.optional(),
+  ssid: z.string().trim().min(1).max(64),
+  password: z.string().trim().min(1).max(128),
+  security: z.enum(['WPA2', 'WPA3', 'OPEN']).default('WPA2'),
+  hidden: z.boolean().default(false),
+  rotateEveryDays: z.number().int().min(1).max(365).default(90),
+  gateMode: WifiGateModeSchema.optional(),
+});
+
+export const RewardItemViewSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  pointsCost: z.number().int().positive(),
+  type: z.enum(['free_item', 'percent_off', 'amount_off']),
+  value: z.number().int().nonnegative(),
+  stock: z.number().int().nonnegative().nullable(),
+  active: z.boolean(),
+});
+export type RewardItemView = z.infer<typeof RewardItemViewSchema>;
+
+export const LoyaltyLedgerEntrySchema = z.object({
+  id: UuidSchema,
+  delta: z.number().int(),
+  reason: z.string(),
+  refId: z.string(),
+  createdAt: z.string().datetime({ offset: true }),
+});
+
+export const GuestLoyaltySummarySchema = z.object({
+  linked: z.boolean(),
+  pointsBalance: z.number().int().nonnegative(),
+  lifetimePoints: z.number().int().nonnegative(),
+  tier: z.string(),
+  rewards: z.array(RewardItemViewSchema),
+  redemptions: z.array(
+    z.object({
+      id: UuidSchema,
+      rewardId: UuidSchema,
+      rewardName: z.string(),
+      code: z.string(),
+      status: z.string(),
+      createdAt: z.string().datetime({ offset: true }),
+    }),
+  ),
+  ledger: z.array(LoyaltyLedgerEntrySchema),
+});
+export type GuestLoyaltySummary = z.infer<typeof GuestLoyaltySummarySchema>;
+
+export const GuestLoyaltyOptInSchema = z.object({
+  email: z.string().trim().email().optional(),
+  phone: z.string().trim().min(6).max(20).optional(),
+  marketingConsent: z.boolean().default(false),
+});
+
+export const GuestRedeemResultSchema = z.object({
+  redemptionId: UuidSchema,
+  code: z.string(),
+  rewardName: z.string(),
+  pointsSpent: z.number().int().positive(),
+  pointsBalance: z.number().int().nonnegative(),
+  appliedBillId: UuidSchema.nullable(),
+  discountAppliedMinor: z.number().int().nonnegative(),
+});
+export type GuestRedeemResult = z.infer<typeof GuestRedeemResultSchema>;
+
+export const AdminRewardCreateSchema = z.object({
+  venueId: UuidSchema.optional(),
+  name: z.string().trim().min(1).max(120),
+  pointsCost: z.number().int().positive(),
+  type: z.enum(['free_item', 'percent_off', 'amount_off']),
+  value: z.number().int().nonnegative(),
+  stock: z.number().int().nonnegative().nullable().optional(),
+});
+
+export const GameTypeSchema = z.enum(['trivia', 'connect4', 'tictactoe', 'memory']);
+export type GameType = z.infer<typeof GameTypeSchema>;
+export const GameModeSchema = z.enum(['solo', 'table', 'cross_table']);
+export type GameMode = z.infer<typeof GameModeSchema>;
+
+export const GuestGameCreateSchema = z.object({
+  gameType: GameTypeSchema,
+  mode: GameModeSchema.default('solo'),
+});
+
+export const GuestGameMoveSchema = z.object({
+  move: z.record(z.string(), z.unknown()),
+});
+
+export const GameRoomViewSchema = z.object({
+  id: UuidSchema,
+  venueId: UuidSchema,
+  gameType: GameTypeSchema,
+  status: z.string(),
+  mode: GameModeSchema,
+  seed: z.number().int(),
+  players: z.array(
+    z.object({
+      participantId: UuidSchema,
+      tableId: UuidSchema,
+      score: z.number().int(),
+      result: z.string().nullable(),
+    }),
+  ),
+  state: z.record(z.string(), z.unknown()),
+  pointsAwarded: z.number().int().nonnegative().optional(),
+});
+export type GameRoomView = z.infer<typeof GameRoomViewSchema>;
+
+export const LeaderboardEntrySchema = z.object({
+  id: UuidSchema,
+  gameType: z.string(),
+  period: z.string(),
+  participantLabel: z.string(),
+  score: z.number().int(),
+});
+export type LeaderboardEntry = z.infer<typeof LeaderboardEntrySchema>;

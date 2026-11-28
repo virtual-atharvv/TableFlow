@@ -36,6 +36,7 @@ import { registerAdminFloorRoutes } from './routes/admin-floor.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBillingRoutes } from './routes/billing.js';
 import { registerDeviceRoutes } from './routes/devices.js';
+import { registerEngagementRoutes } from './routes/engagement.js';
 import { registerGuestOrderingRoutes } from './routes/guest-ordering.js';
 import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerKdsRoutes } from './routes/kds.js';
@@ -244,6 +245,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerServiceRequestRoutes(fastify, pool);
   registerBillingRoutes(fastify, { pool, env, paymentRegistry, rateLimiter });
   registerReceiptsReviewRoutes(fastify, { pool, env, emailProvider });
+  registerEngagementRoutes(fastify, { pool, env, rateLimiter });
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({

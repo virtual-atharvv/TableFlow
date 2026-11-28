@@ -29,6 +29,7 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     const cartId = '019372a1-0000-7000-8000-000000000301';
     const sessionId = '019372a1-0000-7000-8000-000000000401';
     const participantId = '019372a1-0000-7000-8000-000000000501';
+    const billId = '019372a1-0000-7000-8000-000000000701';
 
     let cartItems: Array<Record<string, unknown>> = [];
     let orders: Array<Record<string, unknown>> = [];
@@ -350,6 +351,116 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
             createdAt: '2026-11-28T12:15:00.000Z',
           }),
           { status: 201 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/wifi') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            unlocked: true,
+            gateMode: 'after_first_order',
+            unlockReason: null,
+            ssid: 'SpiceCo-Guest',
+            password: 'SaffronTable2026!',
+            security: 'WPA2',
+            hidden: false,
+            qrPayload: 'WIFI:T:WPA;S:SpiceCo-Guest;P:SaffronTable2026!;;',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/rewards') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            linked: true,
+            pointsBalance: 200,
+            lifetimePoints: 200,
+            tier: 'bronze',
+            rewards: [
+              {
+                id: '019372a1-0000-7000-8000-000000000910',
+                name: 'Free Masala Chai',
+                pointsCost: 150,
+                type: 'free_item',
+                value: 9500,
+                stock: null,
+                active: true,
+              },
+            ],
+            redemptions: [],
+            ledger: [],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/redeem') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            redemptionId: '019372a1-0000-7000-8000-000000000911',
+            code: 'RWD-CHAI01',
+            rewardName: 'Free Masala Chai',
+            pointsSpent: 150,
+            pointsBalance: 50,
+            appliedBillId: billId,
+            discountAppliedMinor: 0,
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/games/rooms') && method === 'GET') {
+        return new Response(JSON.stringify({ rooms: [] }), { status: 200 });
+      }
+
+      if (url.endsWith('/v1/guest/games/leaderboard') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            entries: [
+              {
+                id: '019372a1-0000-7000-8000-000000000920',
+                gameType: 'tictactoe',
+                period: 'daily:2026-11-28',
+                participantLabel: 'Table T01',
+                score: 100,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/games/rooms') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000930',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            gameType: 'tictactoe',
+            status: 'active',
+            mode: 'solo',
+            seed: 42,
+            players: [{ participantId, tableId: '019372a1-0000-7000-8000-000000000601', score: 0, result: null }],
+            state: { board: [null, null, null, null, null, null, null, null, null] },
+          }),
+          { status: 201 },
+        );
+      }
+
+      if (url.includes('/move') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000930',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            gameType: 'tictactoe',
+            status: 'active',
+            mode: 'solo',
+            seed: 42,
+            players: [{ participantId, tableId: '019372a1-0000-7000-8000-000000000601', score: 0, result: null }],
+            state: { board: ['X', null, null, null, 'O', null, null, null, null] },
+          }),
+          { status: 200 },
         );
       }
 
@@ -703,6 +814,116 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
         );
       }
 
+      if (url.endsWith('/v1/guest/wifi') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            unlocked: true,
+            gateMode: 'after_first_order',
+            unlockReason: null,
+            ssid: 'SpiceCo-Guest',
+            password: 'SaffronTable2026!',
+            security: 'WPA2',
+            hidden: false,
+            qrPayload: 'WIFI:T:WPA;S:SpiceCo-Guest;P:SaffronTable2026!;;',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/rewards') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            linked: true,
+            pointsBalance: 200,
+            lifetimePoints: 200,
+            tier: 'bronze',
+            rewards: [
+              {
+                id: '019372a1-0000-7000-8000-000000000910',
+                name: 'Free Masala Chai',
+                pointsCost: 150,
+                type: 'free_item',
+                value: 9500,
+                stock: null,
+                active: true,
+              },
+            ],
+            redemptions: [],
+            ledger: [],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/redeem') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            redemptionId: '019372a1-0000-7000-8000-000000000911',
+            code: 'RWD-CHAI01',
+            rewardName: 'Free Masala Chai',
+            pointsSpent: 150,
+            pointsBalance: 50,
+            appliedBillId: billId,
+            discountAppliedMinor: 0,
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/games/rooms') && method === 'GET') {
+        return new Response(JSON.stringify({ rooms: [] }), { status: 200 });
+      }
+
+      if (url.endsWith('/v1/guest/games/leaderboard') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            entries: [
+              {
+                id: '019372a1-0000-7000-8000-000000000920',
+                gameType: 'tictactoe',
+                period: 'daily:2026-11-28',
+                participantLabel: 'Table T01',
+                score: 100,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/games/rooms') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000930',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            gameType: 'tictactoe',
+            status: 'active',
+            mode: 'solo',
+            seed: 42,
+            players: [{ participantId, tableId: '019372a1-0000-7000-8000-000000000601', score: 0, result: null }],
+            state: { board: [null, null, null, null, null, null, null, null, null] },
+          }),
+          { status: 201 },
+        );
+      }
+
+      if (url.includes('/move') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000930',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            gameType: 'tictactoe',
+            status: 'active',
+            mode: 'solo',
+            seed: 42,
+            players: [{ participantId, tableId: '019372a1-0000-7000-8000-000000000601', score: 0, result: null }],
+            state: { board: ['X', null, null, null, 'O', null, null, null, null] },
+          }),
+          { status: 200 },
+        );
+      }
+
       if (url.includes('/v1/sync')) {
         return new Response(JSON.stringify({ room: `session:${sessionId}`, events: [] }), { status: 200 });
       }
@@ -776,6 +997,34 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send Private Feedback' }));
     await waitFor(() => {
       expect(screen.getByText(/Sent privately to the manager on duty/i)).toBeTruthy();
+    });
+
+    // Open Wi-Fi, Rewards & Games EngageSheet: copy Wi-Fi, redeem reward, play Tic-Tac-Toe
+    fireEvent.click(screen.getByRole('button', { name: 'Close receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wi-Fi & Games' }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/SpiceCo-Guest/).length).toBeGreaterThan(0);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show Password' }));
+    expect(screen.getByText('SaffronTable2026!')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rewards' }));
+    await waitFor(() => {
+      expect(screen.getByText('Free Masala Chai')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Redeemed RWD-CHAI01/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Games' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tic-Tac-Toe (Solo)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Play 1' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Play 1' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'X' })).toBeTruthy();
     });
 
     const axeResults = await axe.run(container, {
