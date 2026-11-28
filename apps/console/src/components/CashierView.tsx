@@ -5,6 +5,7 @@ import {
   Permission,
   type BillView,
   type Role,
+  type StaffReviewAlertView,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 
@@ -24,6 +25,7 @@ export interface CashierViewProps {
   readonly role: Role;
   readonly bills: readonly CashierBillSummary[];
   readonly selectedBill: BillView | null;
+  readonly reviews?: readonly StaffReviewAlertView[];
   readonly onSelectBill?: (billId: string) => void;
   readonly onCaptureCash: (paymentId: string) => void;
   readonly onAdjustBill: (billId: string, kind: 'discount' | 'comp', amountMinor: number, reason: string) => void;
@@ -34,6 +36,7 @@ export function CashierView({
   role,
   bills,
   selectedBill,
+  reviews = [],
   onSelectBill,
   onCaptureCash,
   onAdjustBill,
@@ -259,6 +262,52 @@ export function CashierView({
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {reviews.length > 0 ? (
+        <section
+          aria-label="Guest Reviews & Urgent Alerts"
+          style={{
+            border: '1px solid var(--tf-color-border)',
+            borderRadius: '10px',
+            padding: '16px',
+            display: 'grid',
+            gap: '10px',
+          }}
+        >
+          <h3 style={{ margin: 0 }}>
+            Guest Reviews & Manager Alerts ({reviews.filter((r) => r.urgent).length} urgent)
+          </h3>
+          {reviews.map((rev) => (
+            <article
+              key={rev.id}
+              style={{
+                padding: '10px',
+                borderRadius: '8px',
+                border: rev.urgent ? '2px solid #dc2626' : '1px solid var(--tf-color-border)',
+                backgroundColor: rev.urgent ? '#fef2f2' : 'var(--tf-color-surface-alt)',
+                color: '#0f172a',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>
+                  {rev.tableLabel} ({rev.tableCode}) · {rev.rating}/5 ★
+                </strong>
+                {rev.urgent ? (
+                  <span style={{ fontWeight: 700, color: '#dc2626', fontSize: '0.8rem' }}>
+                    URGENT · CAN WE MAKE IT RIGHT?
+                  </span>
+                ) : null}
+              </div>
+              {rev.comment !== null ? <p style={{ margin: '4px 0 0' }}>{rev.comment}</p> : null}
+              {rev.privateFeedback.map((fb) => (
+                <p key={fb.id} style={{ margin: '4px 0 0', fontSize: '0.85rem' }}>
+                  Private [{fb.category}]: {fb.message}
+                </p>
+              ))}
+            </article>
+          ))}
+        </section>
       ) : null}
     </section>
   );

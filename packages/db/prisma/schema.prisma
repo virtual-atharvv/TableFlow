@@ -838,6 +838,9 @@ model Receipt {
   status            String    @default("queued")
   providerMessageId String?   @map("provider_message_id")
   pdfMediaId        String?   @map("pdf_media_id") @db.Uuid
+  attempts          Int       @default(0)
+  lastError         String?   @map("last_error")
+  nextRetryAt       DateTime? @map("next_retry_at") @db.Timestamptz(6)
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 

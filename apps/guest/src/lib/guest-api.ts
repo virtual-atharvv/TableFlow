@@ -1,22 +1,37 @@
 import {
   type BillView,
   type EventEnvelope,
+  type FeedbackCategory,
   type GuestCartStateResponse,
+  type GuestReceiptStatus,
+  type GuestReviewResult,
   type OrderSummary,
   type PaymentMethodName,
   type PublicMenuItem,
   type PublicMenuResponse,
   type PublicModifierGroup,
+  type PublicReceiptView,
   type PublicVenueResponse,
   type ServiceRequestType,
   type ServiceRequestView,
   type SessionResolveResponse,
   type SplitMode,
+  type SupportedLocale,
 } from '@tableflow/shared';
 
 export type PublicVenue = PublicVenueResponse;
 export type PublicMenu = PublicMenuResponse;
-export type { BillView, PaymentMethodName, PublicMenuItem, PublicModifierGroup, SplitMode };
+export type {
+  BillView,
+  FeedbackCategory,
+  GuestReceiptStatus,
+  GuestReviewResult,
+  PaymentMethodName,
+  PublicMenuItem,
+  PublicModifierGroup,
+  PublicReceiptView,
+  SplitMode,
+};
 export type SessionResolveResult = SessionResolveResponse;
 export type GuestCartState = GuestCartStateResponse;
 
@@ -339,5 +354,63 @@ export async function simulateMockWebhookCapture(
       providerRef,
       status: 'captured',
     }),
+  });
+}
+
+export async function fetchGuestReceiptStatus(token: string): Promise<GuestReceiptStatus> {
+  return apiFetch('/v1/guest/receipt', { token });
+}
+
+export async function setGuestReceiptEmail(
+  token: string,
+  input: {
+    readonly email: string;
+    readonly marketingConsent: boolean;
+    readonly locale?: SupportedLocale | undefined;
+  },
+): Promise<GuestReceiptStatus> {
+  return apiFetch('/v1/guest/receipt-email', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchPublicReceipt(tokenParam: string): Promise<PublicReceiptView> {
+  return apiFetch(`/v1/r/${encodeURIComponent(tokenParam)}`);
+}
+
+export async function submitGuestReview(
+  token: string,
+  rating: number,
+  comment: string | null,
+): Promise<GuestReviewResult> {
+  return apiFetch('/v1/guest/reviews', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ rating, ...(comment !== null ? { comment } : {}) }),
+  });
+}
+
+export async function trackGoogleReviewClick(token: string): Promise<{ tracked: boolean }> {
+  return apiFetch('/v1/guest/reviews/google-click', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function submitGuestFeedback(
+  token: string,
+  input: {
+    readonly category: FeedbackCategory;
+    readonly message: string;
+    readonly contactOk: boolean;
+  },
+): Promise<{ id: string; category: string; createdAt: string }> {
+  return apiFetch('/v1/guest/feedback', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(input),
   });
 }

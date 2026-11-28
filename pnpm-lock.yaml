@@ -62,6 +62,9 @@ importers:
       '@tableflow/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@tableflow/email':
+        specifier: workspace:^
+        version: link:../../packages/email
       '@tableflow/payments':
         specifier: workspace:^
         version: link:../../packages/payments

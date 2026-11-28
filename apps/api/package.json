@@ -24,6 +24,7 @@
     "@node-rs/argon2": "2.0.2",
     "@socket.io/redis-adapter": "8.3.0",
     "@tableflow/db": "workspace:*",
+    "@tableflow/email": "workspace:^",
     "@tableflow/payments": "workspace:^",
     "@tableflow/shared": "workspace:*",
     "dotenv": "16.4.7",

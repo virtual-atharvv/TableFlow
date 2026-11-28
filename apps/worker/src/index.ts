@@ -3,6 +3,11 @@ import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
 import { parseEnv, WorkerEnvSchema, type WorkerEnv } from '@tableflow/shared';
+import { createPgPool } from '@tableflow/db';
+import { createEmailProvider } from '@tableflow/email';
+import { processQueuedReceipts } from './receipts.js';
+
+export * from './receipts.js';
 
 export const WORKER_QUEUES = ['email', 'reconcile', 'expiry', 'reports', 'rewards'] as const;
 export type WorkerQueueName = (typeof WORKER_QUEUES)[number];
@@ -14,6 +19,14 @@ export interface WorkerRuntime {
 
 export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
   const logger = pino({ level: env.LOG_LEVEL, base: { service: 'tableflow-worker' } });
+  const pool = createPgPool(env.DATABASE_URL);
+  const emailProvider = createEmailProvider({
+    provider: env.EMAIL_PROVIDER,
+    from: env.EMAIL_FROM,
+    smtpHost: env.SMTP_HOST,
+    smtpPort: env.SMTP_PORT,
+    resendApiKey: env.RESEND_API_KEY,
+  });
   const connection = new Redis(env.REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: null,
@@ -37,10 +50,11 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
       return {
         mode: 'degraded',
         async close() {
-          return undefined;
+          await pool.end();
         },
       };
     }
+    await pool.end();
     throw err;
   }
 
@@ -49,6 +63,16 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
       new Worker(
         queueName,
         async (job) => {
+          if (queueName === 'email') {
+            const stats = await processQueuedReceipts(pool, {
+              dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
+              tokenSecret: env.GUEST_SESSION_SECRET ?? env.DATA_ENCRYPTION_KEY,
+              guestPublicUrl: env.GUEST_PUBLIC_URL,
+              emailProvider,
+            });
+            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed receipt email batch');
+            return stats;
+          }
           logger.info({ queue: queueName, jobId: job.id }, 'Processed worker job');
           return { processed: true };
         },
@@ -63,6 +87,7 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
       await connection.quit().catch(() => {
         connection.disconnect();
       });
+      await pool.end();
     },
   };
 }

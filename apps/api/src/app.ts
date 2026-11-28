@@ -20,6 +20,7 @@ import {
   type ApiEnv,
 } from '@tableflow/shared';
 import { createPgPool } from '@tableflow/db';
+import { createEmailProvider, type EmailProvider } from '@tableflow/email';
 import { createPaymentProviderRegistry, type PaymentProviderRegistry } from '@tableflow/payments';
 import { createLogger } from './lib/logger.js';
 import { MetricsRegistry } from './lib/metrics.js';
@@ -40,6 +41,7 @@ import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerKdsRoutes } from './routes/kds.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
+import { registerReceiptsReviewRoutes } from './routes/receipts-reviews.js';
 import { registerServiceRequestRoutes } from './routes/service-requests.js';
 import { registerStaffOrderRoutes } from './routes/staff-orders.js';
 import { registerSyncRoutes } from './routes/sync.js';
@@ -52,6 +54,7 @@ export interface BuiltApp {
   readonly redis: RedisManager;
   readonly metrics: MetricsRegistry;
   readonly paymentRegistry: PaymentProviderRegistry;
+  readonly emailProvider: EmailProvider;
   readonly routeAuthRegistry: RouteAuthRecord[];
   close(): Promise<void>;
 }
@@ -59,6 +62,7 @@ export interface BuiltApp {
 export interface BuildAppOptions {
   readonly env: ApiEnv;
   readonly pool?: pg.Pool;
+  readonly emailProvider?: EmailProvider;
   readonly skipRealtime?: boolean;
 }
 
@@ -76,6 +80,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   const fastify = Fastify({
     logger: false,
     bodyLimit: 100 * 1024, // §12.2: JSON body <= 100 KB
+    maxParamLength: 256,
     genReqId: (req) => {
       const incoming = req.headers['x-correlation-id'];
       return typeof incoming === 'string' && incoming.length > 0 ? incoming : uuidv7();
@@ -210,6 +215,16 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
   });
 
+  const emailProvider =
+    options.emailProvider ??
+    createEmailProvider({
+      provider: env.NODE_ENV === 'test' ? 'memory' : env.EMAIL_PROVIDER,
+      from: env.EMAIL_FROM,
+      smtpHost: env.SMTP_HOST,
+      smtpPort: env.SMTP_PORT,
+      resendApiKey: env.RESEND_API_KEY,
+    });
+
   registerOpsRoutes(fastify, {
     pool,
     redis,
@@ -228,6 +243,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerKdsRoutes(fastify, pool);
   registerServiceRequestRoutes(fastify, pool);
   registerBillingRoutes(fastify, { pool, env, paymentRegistry, rateLimiter });
+  registerReceiptsReviewRoutes(fastify, { pool, env, emailProvider });
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({
@@ -252,6 +268,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     redis,
     metrics,
     paymentRegistry,
+    emailProvider,
     routeAuthRegistry,
     async close() {
       await outboxPublisher.stop();

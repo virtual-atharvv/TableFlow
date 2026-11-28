@@ -418,10 +418,34 @@ describe('ConsoleShell & AdminMenuManager', () => {
             capturedAt: '2026-11-28T12:05:00.000Z',
           })),
         }}
+        initialReviews={[
+          {
+            id: '019372a1-0000-7000-8000-000000000902',
+            sessionId: sampleBill.sessionId,
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            rating: 2,
+            comment: 'Dal lukewarm',
+            sharedToGoogleClicked: false,
+            urgent: true,
+            createdAt: '2026-11-28T12:10:00.000Z',
+            privateFeedback: [
+              {
+                id: '019372a1-0000-7000-8000-000000000903',
+                category: 'food',
+                message: 'Please reheat starter platters',
+                contactOk: true,
+                createdAt: '2026-11-28T12:11:00.000Z',
+              },
+            ],
+          },
+        ]}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Refund Full/i }));
     expect(screen.getByText(/Status: OPEN/)).toBeTruthy();
+    expect(screen.getByText(/URGENT · CAN WE MAKE IT RIGHT\?/)).toBeTruthy();
+    expect(screen.getByText(/Please reheat starter platters/)).toBeTruthy();
 
     const axeManager = await axe.run(managerRender.container, {
       rules: { 'color-contrast': { enabled: false } },

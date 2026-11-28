@@ -8,6 +8,8 @@ import {
   uuidv7,
   type BillView,
   type EventEnvelope,
+  type FeedbackCategory,
+  type GuestReceiptStatus,
   type PaymentMethodName,
   type ServiceRequestType,
   type SplitMode,
@@ -21,6 +23,7 @@ import {
   createHostJoinRequest,
   fetchGuestBill,
   fetchGuestCartState,
+  fetchGuestReceiptStatus,
   fetchGuestSessionSnapshot,
   fetchPublicMenu,
   fetchPublicVenue,
@@ -31,9 +34,13 @@ import {
   resolveTableSession,
   saveStoredGuestToken,
   sendServiceRequest,
+  setGuestReceiptEmail,
   simulateMockWebhookCapture,
+  submitGuestFeedback,
   submitGuestOrder,
+  submitGuestReview,
   syncGuestRoomEvents,
+  trackGoogleReviewClick,
   updateGuestParticipant,
   upsertGuestCartItem,
   verifySessionStaffCode,
@@ -56,6 +63,7 @@ import { BillAndPaySheet } from './BillAndPaySheet';
 import { CallWaiterSheet } from './CallWaiterSheet';
 import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
 import { ItemDetailSheet } from './ItemDetailSheet';
+import { ReceiptAndReviewSheet } from './ReceiptAndReviewSheet';
 
 const COMMON_ALLERGENS = [
   'peanuts',
@@ -104,6 +112,8 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
   const [cartOpen, setCartOpen] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
   const [bill, setBill] = useState<BillView | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptStatus, setReceiptStatus] = useState<GuestReceiptStatus | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [waiterStatusMsg, setWaiterStatusMsg] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiErrorPayload | null>(null);
@@ -874,7 +884,26 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
               · {formatMinorCurrency(cart.pricing.totalMinor, cart.currency)}
               {cart.orders.length > 0 ? ` · ${cart.orders.length} active order(s)` : ''}
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {bill !== null && (bill.paidMinor > 0 || bill.status === 'paid') ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (guestToken !== null) {
+                      void fetchGuestReceiptStatus(guestToken)
+                        .then((st) => {
+                          setReceiptStatus(st);
+                          setReceiptOpen(true);
+                        })
+                        .catch(() => {
+                          // ignore if unavailable
+                        });
+                    }
+                  }}
+                >
+                  Receipt & Review
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -892,6 +921,32 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             </div>
           </div>
         </div>
+      ) : null}
+
+      {receiptOpen && receiptStatus !== null && guestToken !== null ? (
+        <ReceiptAndReviewSheet
+          receiptStatus={receiptStatus}
+          locale={locale}
+          onClose={() => {
+            setReceiptOpen(false);
+          }}
+          onSaveEmail={async (email, marketingConsent, loc) => {
+            const st = await setGuestReceiptEmail(guestToken, {
+              email,
+              marketingConsent,
+              locale: loc,
+            });
+            setReceiptStatus(st);
+            return st;
+          }}
+          onSubmitReview={async (stars, note) => submitGuestReview(guestToken, stars, note)}
+          onTrackGoogleClick={async () => {
+            await trackGoogleReviewClick(guestToken).catch(() => undefined);
+          }}
+          onSubmitFeedback={async (category: FeedbackCategory, message: string, contactOk: boolean) => {
+            await submitGuestFeedback(guestToken, { category, message, contactOk });
+          }}
+        />
       ) : null}
 
       {billOpen && bill !== null && sessionSnap !== null && guestToken !== null ? (

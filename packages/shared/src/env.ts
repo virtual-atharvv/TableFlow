@@ -57,6 +57,7 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
 export const WorkerEnvSchema = ApiEnvSchema.pick({
   NODE_ENV: true,
   LOG_LEVEL: true,
+  GUEST_PUBLIC_URL: true,
   DATABASE_URL: true,
   DIRECT_DATABASE_URL: true,
   REDIS_URL: true,
@@ -75,6 +76,8 @@ export const WorkerEnvSchema = ApiEnvSchema.pick({
   S3_BUCKET: true,
   S3_ACCESS_KEY: true,
   S3_SECRET_KEY: true,
+}).extend({
+  GUEST_SESSION_SECRET: z.string().min(16).optional(),
 });
 
 export type BaseEnv = z.infer<typeof BaseEnvSchema>;

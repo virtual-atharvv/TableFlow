@@ -7,6 +7,7 @@ import {
   type Role,
   type ServiceRequestView,
   type StaffOrderView,
+  type StaffReviewAlertView,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import '@tableflow/ui/tokens.css';
@@ -50,6 +51,7 @@ export function ConsoleShell({
   initialRequests = [],
   initialBills = [],
   initialSelectedBill = null,
+  initialReviews = [],
   onNavigate,
 }: {
   readonly role?: Role;
@@ -63,6 +65,7 @@ export function ConsoleShell({
   readonly initialRequests?: readonly ServiceRequestView[];
   readonly initialBills?: readonly CashierBillSummary[];
   readonly initialSelectedBill?: BillView | null;
+  readonly initialReviews?: readonly StaffReviewAlertView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
@@ -269,6 +272,7 @@ export function ConsoleShell({
             role={role}
             bills={bills}
             selectedBill={selectedBill}
+            reviews={initialReviews}
             onCaptureCash={(paymentId) => {
               setSelectedBill((prev) => {
                 if (prev === null) {

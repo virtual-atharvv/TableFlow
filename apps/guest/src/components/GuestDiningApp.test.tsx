@@ -297,6 +297,62 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
         return new Response(JSON.stringify({ updated: true }), { status: 200 });
       }
 
+      if (url.endsWith('/v1/guest/receipt') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            receiptId: '019372a1-0000-7000-8000-000000000901',
+            receiptNumber: 'RCP-20261128-UI0001',
+            receiptToken: 'tok_ui_1234567890',
+            receiptPath: '/r/tok_ui_1234567890',
+            status: 'queued',
+            hasEmail: false,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/receipt-email') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            receiptId: '019372a1-0000-7000-8000-000000000901',
+            receiptNumber: 'RCP-20261128-UI0001',
+            receiptToken: 'tok_ui_1234567890',
+            receiptPath: '/r/tok_ui_1234567890',
+            status: 'queued',
+            hasEmail: true,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/reviews') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000902',
+            sessionId,
+            rating: 2,
+            comment: null,
+            pointsAwarded: 50,
+            lowRatingUrgentAlert: true,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/feedback') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000903',
+            category: 'food',
+            createdAt: '2026-11-28T12:15:00.000Z',
+          }),
+          { status: 201 },
+        );
+      }
+
       if (url.includes('/v1/sync')) {
         return new Response(JSON.stringify({ room: `session:${sessionId}`, events: [] }), { status: 200 });
       }
@@ -591,6 +647,62 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
         });
       }
 
+      if (url.endsWith('/v1/guest/receipt') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            receiptId: '019372a1-0000-7000-8000-000000000901',
+            receiptNumber: 'RCP-20261128-UI0001',
+            receiptToken: 'tok_ui_1234567890',
+            receiptPath: '/r/tok_ui_1234567890',
+            status: 'queued',
+            hasEmail: false,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/receipt-email') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            receiptId: '019372a1-0000-7000-8000-000000000901',
+            receiptNumber: 'RCP-20261128-UI0001',
+            receiptToken: 'tok_ui_1234567890',
+            receiptPath: '/r/tok_ui_1234567890',
+            status: 'queued',
+            hasEmail: true,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/reviews') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000902',
+            sessionId,
+            rating: 2,
+            comment: null,
+            pointsAwarded: 50,
+            lowRatingUrgentAlert: true,
+            googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJTestPlace',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/feedback') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000903',
+            category: 'food',
+            createdAt: '2026-11-28T12:15:00.000Z',
+          }),
+          { status: 201 },
+        );
+      }
+
       if (url.includes('/v1/sync')) {
         return new Response(JSON.stringify({ room: `session:${sessionId}`, events: [] }), { status: 200 });
       }
@@ -634,6 +746,36 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Confirm Mock Card Checkout/i }));
     await waitFor(() => {
       expect(screen.getByText(/Bill settled in full!/i)).toBeTruthy();
+    });
+
+    // Open Receipt & Review sheet: email receipt + non-gated 2-star review + private feedback
+    fireEvent.click(screen.getByRole('button', { name: 'Close bill' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Receipt & Review' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Receipt #RCP-20261128-UI0001/)).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Email my itemized receipt/i), {
+      target: { value: 'guest@spiceco.local' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Receipt' }));
+    await waitFor(() => {
+      expect(screen.getByText(/queued for email delivery/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '2 ★' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Thank you for rating 2\/5!/i)).toBeTruthy();
+    });
+    expect(screen.getByRole('link', { name: 'Share on Google' })).toBeTruthy();
+    expect(screen.getByText(/Can we make it right\?/i)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Private feedback message'), {
+      target: { value: 'Soup was mild spice instead of medium' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Private Feedback' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Sent privately to the manager on duty/i)).toBeTruthy();
     });
 
     const axeResults = await axe.run(container, {
