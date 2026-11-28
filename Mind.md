@@ -1,9 +1,9 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-28T17:59:00+05:30 · Agent/session: Antigravity-01 · Commit: P4 complete (committing next)_
+_Last updated: 2026-11-28T18:04:00+05:30 · Agent/session: Antigravity-01 · Commit: P5 complete (committing next)_
 
 ## 0. TL;DR (3 lines max)
-**Phases P0 (Foundation), P1 (Catalog & Seed §21), P2 (Floors/Tables/QR/Sessions), P3 (Guest Ordering & PWA), and P4 (Staff Orders Inbox, Routing, Void & Table Ops)** are complete and green (`pnpm build`, `typecheck`, `lint`, `90.99%` API cov, real PG17 tests).
-Next up: **Phase P5 — Kitchen Display System (KDS)** (station/routing CRUD, device enrollment UI, KDS ticket `start_preparing`/`bump`/`recall`/`serve` + undo & Expo view, `/kds` dark landscape UI w/ timers, thresholds, allergen banner, 86-from-line, reconnect `/v1/sync` recovery).
+**Phases P0–P5 (Foundation, Catalog/Seed §21, Floor/QR/Sessions, Guest Ordering/PWA, Staff Orders/Table Ops, and KDS/Expo/Chaos Reconnect)** are complete and green (`pnpm build`, `typecheck`, `lint`, `90.77%` API cov, real PG17 + Socket.IO tests).
+Next up: **Phase P6 — Call waiter & live floor map** (`service_requests` create/ack/resolve/escalate, section-based waiter routing & SLA escalation job, live SVG floor map in Console `/floor` w/ quick status/call badges, Guest "Call Waiter" action sheet).
 Environment note: Docker and Redis server are absent on this host; `scripts/with-local-pg.sh` runs real local PostgreSQL 17.12 and `ALLOW_DEGRADED_REDIS=true` enables Redis-degraded fallback in dev.
 
 ---
@@ -25,14 +25,14 @@ flowchart LR
     P2["P2: Floors, Tables, QR Keys,\nSessions & Join Modes ✅"]
   end
 
-  subgraph OrderingFlow["Phase P3-P5: Guest → Staff → Kitchen"]
+  subgraph OrderingFlow["Phase P3-P5: Guest → Staff → Kitchen (DONE ✅)"]
     P3["P3: Guest PWA,\nMenu, Cart, Order Submit ✅"]
     P4["P4: Staff Console,\nOrders Inbox, Routing, Table Ops ✅"]
-    P5["P5: Kitchen Display (KDS),\nTimers, Bump/Recall, Expo (NEXT ▶)"]
+    P5["P5: Kitchen Display (KDS),\nTimers, Bump/Recall, Expo ✅"]
   end
 
   subgraph ServiceMoney["Phase P6-P8: Floor, Pay, Close"]
-    P6["P6: Call Waiter,\nLive SVG Floor Map, SLA"]
+    P6["P6: Call Waiter,\nLive SVG Floor Map, SLA (NEXT ▶)"]
     P7["P7: Bill Engine, Splits, Tip,\nStripe/Razorpay/Cash/Webhooks"]
     P8["P8: Email Receipts (+PDF),\nReviews & Manager Alerts"]
   end
@@ -54,8 +54,8 @@ flowchart LR
   style P2 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P3 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P4 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
-  style P5 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
-  style P6 fill:#e5e7eb,color:#374151,stroke:#9ca3af
+  style P5 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
+  style P6 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
   style P7 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P8 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P9 fill:#e5e7eb,color:#374151,stroke:#9ca3af
@@ -65,7 +65,7 @@ flowchart LR
 
 ### Overall Progress Snapshot
 ```text
-Overall Completion: [████████░░░░░░░░░░░░]  42% (P0–P4 DONE · Starting P5)
+Overall Completion: [██████████░░░░░░░░░░]  50% (P0–P5 DONE · Starting P6)
 
 Phases:
   [✓] P0  Foundation (Monorepo, Config, Shared, DB+RLS, API+Auth+WS+Outbox, CI)
@@ -73,8 +73,8 @@ Phases:
   [✓] P2  Floor, Tables, QR, Sessions
   [✓] P3  Guest menu, cart, ordering
   [✓] P4  Staff orders & table ops
-  [▶] P5  Kitchen Display System (KDS)
-  [ ] P6  Call waiter & live floor map
+  [✓] P5  Kitchen Display System (KDS)
+  [▶] P6  Call waiter & live floor map
   [ ] P7  Billing, split, tip, payments
   [ ] P8  Receipts & reviews
   [ ] P9  Wi-Fi, Rewards, Games
@@ -82,22 +82,22 @@ Phases:
   [ ] P11 Launch readiness
 
 Modules & Apps Status:
-  [✓] packages/config     [✓] packages/shared (routing+ord) [✓] packages/db (RLS + 0002 migr + §21 seed)
-  [✓] apps/api (90.99%)   [✓] apps/worker (scaffold)        [✓] apps/guest (Next 15 PWA `/t/[tableCode]`)
-  [▓] apps/console (Orders+Floor+Admin) [✓] packages/ui     [✓] packages/payments (iface+mock)
+  [✓] packages/config     [✓] packages/shared (routing+kds) [✓] packages/db (RLS + 0002 migr + §21 seed)
+  [✓] apps/api (90.77%)   [✓] apps/worker (scaffold)        [✓] apps/guest (Next 15 PWA `/t/[tableCode]`)
+  [▓] apps/console (KDS+Orders+Floor+Admin) [✓] packages/ui [✓] packages/payments (iface+mock)
   [✓] packages/email      [✓] packages/games
 
 Features (F1–F12):
   F1 QR/Sessions [█]  F2 Menu [█]      F3 Cart/Order [█]  F4 Staff Ops [█]
-  F5 KDS [░]          F6 Engage [░]    F7 Floor/Help [░]  F8 Billing/Pay [░]
+  F5 KDS [█]          F6 Engage [░]    F7 Floor/Help [░]  F8 Billing/Pay [░]
   F9 Receipts/Rev [░] F10 Console [▓]  F11 Admin [▓]      F12 Notify [░]
 ```
 
 ---
 
 ## 1. CURRENT STATE
-- Current phase: `P4 — Staff orders & table ops` · Status: `done` (Transitioning to `P5 — Kitchen Display System (KDS)`)
-- Last green build: local working tree (committing P4 next) · Test counts: API `21` tests (`6` files, `90.99%` lines/stmts, `75.71%` branches, `97.56%` funcs) + Console `5` tests + Guest `2` tests + Shared `36` tests + DB `5` tests + UI/Payments/Email/Games/Worker all green
+- Current phase: `P5 — Kitchen Display System (KDS)` · Status: `done` (Transitioning to `P6 — Call waiter & live floor map`)
+- Last green build: local working tree (committing P5 next) · Test counts: API `22` tests (`7` files, `90.77%` lines/stmts, `75.55%` branches, `97.64%` funcs) + Console `6` tests + Guest `2` tests + Shared `38` tests (`kds.test.ts`) + DB `5` tests + UI/Payments/Email/Games/Worker all green
 - Running locally with: `./scripts/with-local-pg.sh ./node_modules/.bin/pnpm dev` (ports: guest `3000`, console `5173`, api `4000`)
 
 ---
@@ -109,8 +109,8 @@ Features (F1–F12):
 | P1 — Catalog & Admin basics | done | yes | Commit `f2df027`: `packages/shared/src/__tests__/catalog.test.ts` (DST/overnight schedules, allergen matrix, i18n fallback; 99.73% cov), `packages/db/src/seed.ts` (45 dishes, 18 tables, 6 stations, 2 deals), `apps/api/src/__tests__/catalog.integration.test.ts` (< 120 KB gz, ETag 304, 86 outbox->WS), `apps/console/src/App.test.tsx` (Admin Menu Manager + axe) |
 | P2 — Floor, Tables, QR, Sessions | done | yes | Commit `f29dd8d`: Migration `0002_p2_join_requests` (`session_join_requests` w/ RLS), `apps/api/src/lib/qr.ts` (HMAC-SHA256 truncated-16B, 100% cov), `apps/api/src/__tests__/qr-sessions.integration.test.ts` (20-parallel QR scan concurrency -> 1 active session, tamper audit + 403, rotation invalidating old QR, `staff_code`/`host_approval` flows, geofence soft warning, dirty/blocked 409, printable A4 SVG QR sheet, idle expiry), `apps/console/src/components/FloorEditor.tsx` (+ axe) |
 | P3 — Guest menu, cart, ordering | done | yes | Commit `da386bc`: `packages/shared/src/ordering.ts` + `ordering.test.ts` (99.78% shared cov), `apps/api/src/routes/guest-ordering.ts` + `guest-ordering.integration.test.ts` (concurrent 2-phone cart edits w/ Socket.IO sync, `/v1/sync` guest authZ, modifier/variant/21+ enforcement, `Idempotency-Key` replay, finite stock partial-accept + decrement, cooldown 429, cancel-before-confirm), `apps/guest` Next 15 PWA `/t/[tableCode]` (theming, search/dietary/allergen exclusion, EN/HI, `ItemDetailSheet`, `CartAndOrdersDrawer`, IndexedDB offline queue + `axe-core` clean) |
-| P4 — Staff orders & table ops | done | yes | `packages/shared/src/routing.ts` + `routing.test.ts`, `apps/api/src/routes/staff-orders.ts` + `staff-orders.integration.test.ts` (double-confirm lock `< 500ms`, `kds.ticket.created` Expo/station outbox->WS, reject + finite stock restore, staff-assisted orders, void/comp w/ `ITEM_VOID_SERVED` RBAC & `audit_logs`, session transfer/merge/status), `apps/console/src/components/StaffOrdersInbox.tsx` (+ axe) |
-| P5 — Kitchen Display System | not-started | no | — |
+| P4 — Staff orders & table ops | done | yes | Commit `21f7b38`: `packages/shared/src/routing.ts` + `routing.test.ts`, `apps/api/src/routes/staff-orders.ts` + `staff-orders.integration.test.ts` (double-confirm lock `< 500ms`, `kds.ticket.created` Expo/station outbox->WS, reject + finite stock restore, staff-assisted orders, void/comp w/ `ITEM_VOID_SERVED` RBAC & `audit_logs`, session transfer/merge/status), `apps/console/src/components/StaffOrdersInbox.tsx` (+ axe) |
+| P5 — Kitchen Display System | done | yes | `packages/shared/src/kds.ts` + `kds.test.ts` (SLA color timers/thresholds), `apps/api/src/routes/kds.ts` + `devices.ts` (`/v1/devices`, `/v1/admin/stations`, `/v1/admin/routing-rules`, `/v1/kds/tickets`, `start-preparing`/`bump`/`recall`/`serve` w/ station isolation), `apps/api/src/__tests__/kds.integration.test.ts` (E2E Guest->Confirm->KDS->Ready->Recall->Serve + disconnect `/v1/sync` reconnect chaos test), `apps/console/src/components/KdsBoard.tsx` (+ axe) |
 | P6 — Call waiter & live floor map | not-started | no | — |
 | P7 — Billing, split, tip, payments | not-started | no | — |
 | P8 — Receipts & reviews | not-started | no | — |
@@ -121,15 +121,15 @@ Features (F1–F12):
 ---
 
 ## 3. NEXT ACTION
-Implement Phase P5 — Kitchen Display System (KDS):
-1. Add station & routing-rule admin CRUD endpoints (`/v1/admin/stations`, `/v1/admin/routing-rules`) in `apps/api`.
-2. Add KDS endpoints (`GET /v1/kds/tickets`, `POST /v1/kds/items/:id/start-preparing`, `POST /v1/kds/items/:id/bump`, `POST /v1/kds/items/:id/recall`, `POST /v1/kds/items/:id/serve`) recalculating parent `orders.status` via `deriveOrderStatusFromItems` and emitting `order.item.*`, `order.status_changed`, and `kds.ticket.*` outbox events.
-3. Build `/kds` dark-mode landscape KDS view in `apps/console` with color timers (`< 50%`, `50-100%`, `> 100%`), red allergy banner, station filter + Expo view, 86-from-line shortcut, Screen Wake Lock, WebAudio chime, and WS disconnect/60s `/v1/sync` reconnect recovery test.
+Implement Phase P6 — Call waiter & live floor map:
+1. Add `service_requests` guest & staff endpoints (`POST /v1/guest/service-requests`, `GET /v1/service-requests`, `POST /v1/service-requests/:id/ack`, `POST /v1/service-requests/:id/resolve`) plus cooldown/coalescing & SLA escalation helper (`escalateOverdueServiceRequests`) in `apps/api` and worker timer registration in `apps/worker`.
+2. Add live table + call-status aggregation endpoint (`GET /v1/floor/live`) syncing `table.status_changed` & `service_request.*` over Socket.IO.
+3. Add interactive Guest Call Waiter sheet in `apps/guest` (water, cutlery, napkins, bill, manager, emergency allergen assistance) and live color-coded SVG Floor Map w/ flashing `needs_help` badges & Ack/Resolve drawer in `apps/console`.
 
 ---
 
 ## 4. IN-FLIGHT / UNCOMMITTED
-- None (Phase P4 verified cleanly and committing on `main`).
+- None (Phase P5 verified cleanly and committing on `main`).
 
 ---
 
@@ -178,15 +178,16 @@ Implement Phase P5 — Kitchen Display System (KDS):
 - `2026-11-28`: P2 added `0002_p2_join_requests` (`session_join_requests`), HMAC-SHA256 QR signing & rotation (`POST /v1/admin/tables/:id/qr/rotate`, `GET /v1/admin/qr/sheet`), `/v1/admin/floors|sections|tables`, `/v1/guest/sessions/resolve|code|join-requests|approve`, `GET /v1/guest/session`, `PATCH /v1/guest/participant`, guest JWT + cookie auth & WS room bounds, and Console SVG `FloorEditor`.
 - `2026-11-28`: P3 added shared ordering math/schemas (`packages/shared/src/ordering.ts`), guest `Idempotency-Key` & `/v1/sync` support, `GET/PUT/DELETE /v1/guest/cart*`, `POST /v1/guest/orders` (server pricing, atomic stock decrement, cooldown, `order.submitted` outbox), `POST /v1/guest/orders/:id/cancel`, and Next.js 15 mobile-first Guest PWA (`/t/[tableCode]`, filters/allergens/EN-HI, `ItemDetailSheet`, `CartAndOrdersDrawer`, IndexedDB offline queue).
 - `2026-11-28`: P4 added pure `evaluateStationRouting` (`packages/shared/src/routing.ts`), `GET /v1/orders`, `POST /v1/orders` (staff-assisted), `POST /v1/orders/:id/confirm` (double-confirm `FOR UPDATE` + station routing + KDS ticket outbox), `POST /v1/orders/:id/reject`, `POST /v1/order-items/:id/void` (`ITEM_VOID_SERVED` RBAC + subtotal/order status derivation), `/v1/sessions/:id/transfer|merge`, `PATCH /v1/tables/:id/status`, and Console `StaffOrdersInbox`.
+- `2026-11-28`: P5 added `computeKdsTimerState` (`packages/shared/src/kds.ts`), `GET /v1/devices`, `/v1/admin/stations`, `/v1/admin/routing-rules`, `GET /v1/kds/tickets`, `POST /v1/kds/items/:id/{start-preparing,bump,recall,serve}`, and Console dark-mode `KdsBoard` (`/kds` view w/ allergy alert, timers, Expo, wake lock).
 
 ---
 
 ## 11. TEST & PERF EVIDENCE
-- **@tableflow/shared**: 9 test files, 36 unit + property tests (`catalog`, `ordering`, `routing`, `state-machines`, `money`, `rbac`, `i18n`, `events`, `id`).
+- **@tableflow/shared**: 10 test files, 38 unit + property tests (`catalog`, `ordering`, `routing`, `kds`, `state-machines`, `money`, `rbac`, `i18n`, `events`, `id`).
 - **@tableflow/db**: 2 test files, 5 tests (1 unit + 4 real PG17 RLS/trigger/index integration tests).
-- **@tableflow/api**: 6 test files, 21 tests (6 unit + 15 real PG17 integration tests) — **90.99%** lines/stmts, **75.71%** branches, **97.56%** functions (`staff-orders.ts`: **92.54%** lines). Double-confirm concurrency lock & station fire measured `< 500 ms`.
+- **@tableflow/api**: 7 test files, 22 tests (6 unit + 16 real PG17 integration tests) — **90.77%** lines/stmts, **75.55%** branches, **97.64%** functions (`kds.ts`: **88.13%** lines). E2E Guest->Confirm->KDS->Ready->Recall->Serve & WS reconnect `/v1/sync` chaos test verified.
 - **@tableflow/guest**: 2 test files, 2 tests (`GuestLandingView` + `GuestDiningApp` full flow w/ `axe-core` clean).
-- **@tableflow/console**: 1 test file, 5 tests (RBAC nav + Admin Menu + SVG `FloorEditor` + `StaffOrdersInbox` confirm/void/RBAC + `axe-core` clean).
+- **@tableflow/console**: 1 test file, 6 tests (RBAC nav + Admin Menu + SVG `FloorEditor` + `StaffOrdersInbox` + `KdsBoard` + `axe-core` clean).
 - **@tableflow/ui**, **@tableflow/payments**, **@tableflow/email**, **@tableflow/games**, **@tableflow/worker**: all passing.
 
 ---

@@ -8,5 +8,6 @@ export * from './events.js';
 export * from './catalog.js';
 export * from './ordering.js';
 export * from './routing.js';
+export * from './kds.js';
 export * from './state-machines/index.js';
 export * from './schemas/index.js';

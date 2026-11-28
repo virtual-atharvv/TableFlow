@@ -16,6 +16,54 @@ import { generateOpaqueToken, sha256Hex } from '../lib/crypto.js';
 export function registerDeviceRoutes(app: FastifyInstance, pool: pg.Pool): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
+  typed.get(
+    '/v1/devices',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.DEVICE_MANAGE] } },
+      schema: {
+        tags: ['devices'],
+        summary: 'List enrolled tenant devices (KDS, staff tablets, cashier terminals)',
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Unauthorized',
+        });
+      }
+      const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{
+          id: string;
+          venue_id: string;
+          kind: string;
+          name: string;
+          station_id: string | null;
+          last_seen_at: Date | null;
+          revoked_at: Date | null;
+          created_at: Date;
+        }>(
+          `SELECT id, venue_id, kind, name, station_id, last_seen_at, revoked_at, created_at
+           FROM devices ORDER BY created_at DESC`,
+        );
+        return res.rows;
+      });
+      return {
+        devices: rows.map((d) => ({
+          id: d.id,
+          venueId: d.venue_id,
+          kind: d.kind,
+          name: d.name,
+          stationId: d.station_id,
+          lastSeenAt: d.last_seen_at?.toISOString() ?? null,
+          revokedAt: d.revoked_at?.toISOString() ?? null,
+        })),
+      };
+    },
+  );
+
   typed.post(
     '/v1/devices/enroll',
     {

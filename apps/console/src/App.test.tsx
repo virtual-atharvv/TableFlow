@@ -197,4 +197,64 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(results.violations).toEqual([]);
   });
+
+  it('renders dark-mode KdsBoard with allergy alert, overdue SLA timer, bump & recall + zero axe violations', async () => {
+    const fired15MinsAgo = new Date(Date.now() - 900_000).toISOString();
+    const { container } = render(
+      <ConsoleShell
+        role="manager"
+        activePath="/kds"
+        initialStations={[
+          { id: '019372a1-0000-7000-8000-000000000701', name: 'Tandoor', color: '#ea580c' },
+        ]}
+        initialTickets={[
+          {
+            orderId: '019372a1-0000-7000-8000-000000000810',
+            orderNumber: '#0004',
+            roundNo: 1,
+            tableCode: 'T03',
+            tableLabel: 'Table 3',
+            orderStatus: 'in_progress',
+            earliestFiredAt: fired15MinsAgo,
+            allergens: ['nuts', 'milk'],
+            items: [
+              {
+                id: '019372a1-0000-7000-8000-000000000901',
+                orderId: '019372a1-0000-7000-8000-000000000810',
+                itemId: '019372a1-0000-7000-8000-000000000101',
+                name: 'Murgh Malai Tikka',
+                variantName: null,
+                qty: 1,
+                status: 'fired',
+                stationId: '019372a1-0000-7000-8000-000000000701',
+                stationName: 'Tandoor',
+                course: 1,
+                prepTargetS: 600,
+                firedAt: fired15MinsAgo,
+                readyAt: null,
+                notes: 'No pistachio garnish',
+                allergens: ['nuts', 'milk'],
+                modifiers: ['Medium Spice'],
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/ALLERGY ALERT: NUTS, MILK/)).toBeTruthy();
+    expect(screen.getByText(/OVERDUE/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bump Murgh Malai Tikka' }));
+    expect(screen.getByRole('button', { name: 'Recall Murgh Malai Tikka' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Serve Murgh Malai Tikka' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recall Murgh Malai Tikka' }));
+    expect(screen.getByRole('button', { name: 'Bump Murgh Malai Tikka' })).toBeTruthy();
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
 });

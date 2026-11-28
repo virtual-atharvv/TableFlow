@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   hasPermission,
   Permission,
+  type KdsTicketView,
   type Role,
   type StaffOrderView,
 } from '@tableflow/shared';
@@ -13,6 +14,7 @@ import {
   type AdminCatalogItem,
 } from './components/AdminMenuManager.js';
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
+import { KdsBoard, type KdsStationView } from './components/KdsBoard.js';
 import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
 
 export interface ConsoleNavItem {
@@ -40,6 +42,8 @@ export function ConsoleShell({
   initialCategories = [],
   initialTables = [],
   initialOrders = [],
+  initialTickets = [],
+  initialStations = [],
   onNavigate,
 }: {
   readonly role?: Role;
@@ -48,6 +52,8 @@ export function ConsoleShell({
   readonly initialCategories?: readonly AdminCatalogCategory[];
   readonly initialTables?: readonly FloorTableView[];
   readonly initialOrders?: readonly StaffOrderView[];
+  readonly initialTickets?: readonly KdsTicketView[];
+  readonly initialStations?: readonly KdsStationView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
@@ -55,6 +61,7 @@ export function ConsoleShell({
   const [items, setItems] = useState<readonly AdminCatalogItem[]>(initialItems);
   const [tables, setTables] = useState<readonly FloorTableView[]>(initialTables);
   const [orders, setOrders] = useState<readonly StaffOrderView[]>(initialOrders);
+  const [tickets, setTickets] = useState<readonly KdsTicketView[]>(initialTickets);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
@@ -172,6 +179,52 @@ export function ConsoleShell({
                   ...o,
                   items: o.items.map((it) =>
                     it.id === orderItemId ? { ...it, status: 'voided', voidReason: reason } : it,
+                  ),
+                })),
+              );
+            }}
+          />
+        ) : activePath === '/kds' && hasPermission(role, Permission.ITEM_BUMP) ? (
+          <KdsBoard
+            role={role}
+            tickets={tickets}
+            stations={initialStations}
+            onStartPreparing={(orderItemId) => {
+              setTickets((prev) =>
+                prev.map((t) => ({
+                  ...t,
+                  items: t.items.map((it) =>
+                    it.id === orderItemId ? { ...it, status: 'preparing' } : it,
+                  ),
+                })),
+              );
+            }}
+            onBump={(orderItemId) => {
+              setTickets((prev) =>
+                prev.map((t) => ({
+                  ...t,
+                  items: t.items.map((it) =>
+                    it.id === orderItemId ? { ...it, status: 'ready' } : it,
+                  ),
+                })),
+              );
+            }}
+            onRecall={(orderItemId) => {
+              setTickets((prev) =>
+                prev.map((t) => ({
+                  ...t,
+                  items: t.items.map((it) =>
+                    it.id === orderItemId ? { ...it, status: 'preparing' } : it,
+                  ),
+                })),
+              );
+            }}
+            onServe={(orderItemId) => {
+              setTickets((prev) =>
+                prev.map((t) => ({
+                  ...t,
+                  items: t.items.map((it) =>
+                    it.id === orderItemId ? { ...it, status: 'served' } : it,
                   ),
                 })),
               );

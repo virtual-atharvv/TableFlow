@@ -239,3 +239,62 @@ export const StaffOrderViewSchema = z.object({
   items: z.array(StaffOrderItemViewSchema),
 });
 export type StaffOrderView = z.infer<typeof StaffOrderViewSchema>;
+
+export const AdminStationCreateSchema = z.object({
+  venueId: UuidSchema,
+  name: z.string().trim().min(1).max(60),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#dc2626'),
+  sort: z.number().int().default(0),
+  printTarget: z.string().max(120).nullable().optional(),
+});
+
+export const AdminRoutingRuleCreateSchema = z.object({
+  venueId: UuidSchema,
+  stationId: UuidSchema,
+  priority: z.number().int().min(0).max(1000).default(10),
+  match: z.object({
+    itemId: UuidSchema.optional(),
+    categoryId: UuidSchema.optional(),
+    course: z.number().int().min(1).max(5).optional(),
+    tag: z.string().trim().min(1).max(40).optional(),
+  }),
+});
+
+export const KdsTicketsQuerySchema = z.object({
+  venueId: UuidSchema.optional(),
+  stationId: UuidSchema.optional(),
+  includeReady: z.coerce.boolean().optional(),
+  expo: z.coerce.boolean().optional(),
+});
+
+export const KdsTicketItemSchema = z.object({
+  id: UuidSchema,
+  orderId: UuidSchema,
+  itemId: UuidSchema,
+  name: z.string(),
+  variantName: z.string().nullable(),
+  qty: z.number().int().positive(),
+  status: OrderItemStatusSchema,
+  stationId: UuidSchema.nullable(),
+  stationName: z.string().nullable(),
+  course: z.number().int().positive(),
+  prepTargetS: z.number().int().positive(),
+  firedAt: z.string().datetime({ offset: true }).nullable(),
+  readyAt: z.string().datetime({ offset: true }).nullable(),
+  notes: z.string().nullable(),
+  allergens: z.array(z.string()),
+  modifiers: z.array(z.string()),
+});
+
+export const KdsTicketViewSchema = z.object({
+  orderId: UuidSchema,
+  orderNumber: z.string(),
+  roundNo: z.number().int().positive(),
+  tableCode: z.string(),
+  tableLabel: z.string(),
+  orderStatus: OrderStatusSchema,
+  earliestFiredAt: z.string().datetime({ offset: true }).nullable(),
+  allergens: z.array(z.string()),
+  items: z.array(KdsTicketItemSchema),
+});
+export type KdsTicketView = z.infer<typeof KdsTicketViewSchema>;
