@@ -8,15 +8,18 @@ import {
   getPermissionsForRole,
   RoleSchema,
   type DeviceActor,
+  type GuestActor,
   type Permission,
   type StaffActor,
 } from '@tableflow/shared';
 import { withSystemDb } from '@tableflow/db';
 import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
+import { verifyGuestToken } from '../lib/qr.js';
 
 export type AuthPolicy =
   | { readonly kind: 'public' }
   | { readonly kind: 'internal' }
+  | { readonly kind: 'guest' }
   | { readonly kind: 'staff'; readonly permissions?: readonly Permission[] | undefined }
   | { readonly kind: 'device'; readonly permissions?: readonly Permission[] | undefined }
   | { readonly kind: 'staff_or_device'; readonly permissions?: readonly Permission[] | undefined };
@@ -36,13 +39,20 @@ declare module 'fastify' {
   interface FastifyRequest {
     correlationId: string;
     actor?: AuthenticatedActor | undefined;
+    guest?: GuestActor | undefined;
   }
 }
 
 export interface AuthPluginDeps {
   readonly pool: pg.Pool;
   readonly jwtAccessSecret: string;
+  readonly guestSessionSecret: string;
+  readonly isProd: boolean;
   readonly registry?: RouteAuthRecord[];
+}
+
+export function guestCookieName(isProd: boolean): string {
+  return isProd ? '__Host-tf_guest' : 'tf_guest';
 }
 
 async function resolveDeviceActor(
@@ -151,6 +161,22 @@ export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): v
     }
 
     const bearer = extractBearer(request.headers.authorization);
+
+    if (policy.kind === 'guest') {
+      const cookieToken = request.cookies[guestCookieName(deps.isProd)];
+      const rawGuestToken =
+        cookieToken !== undefined && cookieToken.length > 0 ? cookieToken : bearer;
+      if (rawGuestToken === null || rawGuestToken.length === 0) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Guest table session required',
+        });
+      }
+      request.guest = await verifyGuestToken(rawGuestToken, deps.guestSessionSecret);
+      return;
+    }
+
     const deviceHeader =
       typeof request.headers['x-device-token'] === 'string'
         ? request.headers['x-device-token']

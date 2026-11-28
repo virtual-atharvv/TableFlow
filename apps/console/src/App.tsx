@@ -7,6 +7,7 @@ import {
   type AdminCatalogCategory,
   type AdminCatalogItem,
 } from './components/AdminMenuManager.js';
+import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
 
 export interface ConsoleNavItem {
   readonly path: '/floor' | '/orders' | '/cashier' | '/kds' | '/admin';
@@ -31,17 +32,20 @@ export function ConsoleShell({
   activePath: initialPath = '/orders',
   initialItems = [],
   initialCategories = [],
+  initialTables = [],
   onNavigate,
 }: {
   readonly role?: Role;
   readonly activePath?: ConsoleNavItem['path'];
   readonly initialItems?: readonly AdminCatalogItem[];
   readonly initialCategories?: readonly AdminCatalogCategory[];
+  readonly initialTables?: readonly FloorTableView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
   const [activePath, setActivePath] = useState<ConsoleNavItem['path']>(initialPath);
   const [items, setItems] = useState<readonly AdminCatalogItem[]>(initialItems);
+  const [tables, setTables] = useState<readonly FloorTableView[]>(initialTables);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
@@ -83,7 +87,21 @@ export function ConsoleShell({
       </header>
       <main style={{ padding: '24px' }}>
         <h1>{navItems.find((i) => i.path === activePath)?.label ?? 'Console'}</h1>
-        {activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
+        {activePath === '/floor' && hasPermission(role, Permission.TABLE_MANAGE) ? (
+          <FloorEditor
+            tables={tables}
+            onMoveTable={(tableId, x, y) => {
+              setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, x, y } : t)));
+            }}
+            onRotateQr={(tableId) => {
+              setTables((prev) =>
+                prev.map((t) =>
+                  t.id === tableId ? { ...t, qrKeyVersion: (t.qrKeyVersion ?? 1) + 1 } : t,
+                ),
+              );
+            }}
+          />
+        ) : activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
           <AdminMenuManager
             items={items}
             categories={initialCategories}

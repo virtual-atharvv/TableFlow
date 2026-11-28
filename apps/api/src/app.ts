@@ -30,8 +30,10 @@ import { createRealtimeGateway } from './realtime/gateway.js';
 import { OutboxPublisher } from './realtime/outbox-publisher.js';
 import { registerAdminAuditRoutes } from './routes/admin-audit.js';
 import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
+import { registerAdminFloorRoutes } from './routes/admin-floor.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
+import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
 import { registerSyncRoutes } from './routes/sync.js';
@@ -144,6 +146,8 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerAuthHooks(fastify, {
     pool,
     jwtAccessSecret: env.JWT_ACCESS_SECRET,
+    guestSessionSecret: env.GUEST_SESSION_SECRET,
+    isProd: env.NODE_ENV === 'production',
     registry: routeAuthRegistry,
   });
   registerIdempotencyHooks(fastify, pool);
@@ -200,7 +204,9 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerDeviceRoutes(fastify, pool);
   registerAdminAuditRoutes(fastify, pool);
   registerAdminCatalogRoutes(fastify, pool);
+  registerAdminFloorRoutes(fastify, pool, env);
   registerPublicCatalogRoutes(fastify, pool);
+  registerGuestSessionRoutes(fastify, { pool, env, rateLimiter });
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({

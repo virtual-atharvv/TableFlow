@@ -1,9 +1,9 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-28T17:26:00+05:30 · Agent/session: Antigravity-01 · Commit: P1 complete (committing next)_
+_Last updated: 2026-11-28T17:35:00+05:30 · Agent/session: Antigravity-01 · Commit: P2 complete (committing next)_
 
 ## 0. TL;DR (3 lines max)
-**Phase P0 (Foundation)** and **Phase P1 (Catalog, Schedules, Admin Menu Manager, Demo Seed §21)** are complete and green (`pnpm build`, `typecheck`, `lint`, `99.73%` shared cov, `90.41%` API cov, real PG17 tests).
-Next up: **Phase P2 — Floor, Tables, QR, Sessions** (QR HMAC signing/verification & rotation, floors/tables/sections CRUD + floor editor, `sessions/resolve` with all join modes & 20-scan concurrency safety, guest session cookie/JWT, printable QR sheets).
+**Phases P0 (Foundation), P1 (Catalog, Schedules, Admin Menu, Seed §21), and P2 (Floor, Tables, QR HMAC/Rotation, Sessions & Join Modes)** are complete and green (`pnpm build`, `typecheck`, `lint`, `91.76%` API cov, real PG17 tests).
+Next up: **Phase P3 — Guest menu, cart, ordering** (`PUT/DELETE/POST /v1/guest/cart*`, `POST /v1/guest/orders` server pricing & atomic stock decrement, cancel-before-confirm, idempotency for guests, and mobile-first Next.js Guest PWA `/t/[tableCode]`).
 Environment note: Docker and Redis server are absent on this host; `scripts/with-local-pg.sh` runs real local PostgreSQL 17.12 and `ALLOW_DEGRADED_REDIS=true` enables Redis-degraded fallback in dev.
 
 ---
@@ -20,13 +20,13 @@ flowchart LR
     P0D --> P0E["Scaffolds + CI + Tests ✅\n(worker, guest, console, ui, games, payments, email)"]
   end
 
-  subgraph CoreCatalog["Phase P1-P2: Catalog & Sessions"]
+  subgraph CoreCatalog["Phase P1-P2: Catalog & Sessions (DONE ✅)"]
     P1["P1: Catalog, Schedules,\nAdmin Menu, Demo Seed ✅"]
-    P2["P2: Floors, Tables, QR Keys,\nSessions & Join Modes (NEXT ▶)"]
+    P2["P2: Floors, Tables, QR Keys,\nSessions & Join Modes ✅"]
   end
 
   subgraph OrderingFlow["Phase P3-P5: Guest → Staff → Kitchen"]
-    P3["P3: Guest PWA,\nMenu, Cart, Order Submit"]
+    P3["P3: Guest PWA,\nMenu, Cart, Order Submit (NEXT ▶)"]
     P4["P4: Staff Console,\nOrders Inbox, Routing, Table Ops"]
     P5["P5: Kitchen Display (KDS),\nTimers, Bump/Recall, Expo"]
   end
@@ -49,10 +49,10 @@ flowchart LR
   style P0B fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P0C fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P0D fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
-  style P0E fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
+  style P0E fill:#16a34a,color:#fff,stroke:#145309,stroke-width:2px
   style P1 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
-  style P2 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
-  style P3 fill:#e5e7eb,color:#374151,stroke:#9ca3af
+  style P2 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
+  style P3 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
   style P4 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P5 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P6 fill:#e5e7eb,color:#374151,stroke:#9ca3af
@@ -65,13 +65,13 @@ flowchart LR
 
 ### Overall Progress Snapshot
 ```text
-Overall Completion: [████░░░░░░░░░░░░░░░░]  ~18% (P0 & P1 DONE · Starting P2)
+Overall Completion: [█████░░░░░░░░░░░░░░░]  25% (P0, P1 & P2 DONE · Starting P3)
 
 Phases:
   [✓] P0  Foundation (Monorepo, Config, Shared, DB+RLS, API+Auth+WS+Outbox, CI)
   [✓] P1  Catalog & Admin basics + Demo seed (§21)
-  [▶] P2  Floor, Tables, QR, Sessions
-  [ ] P3  Guest menu, cart, ordering
+  [✓] P2  Floor, Tables, QR, Sessions
+  [▶] P3  Guest menu, cart, ordering
   [ ] P4  Staff orders & table ops
   [ ] P5  Kitchen Display System (KDS)
   [ ] P6  Call waiter & live floor map
@@ -82,13 +82,13 @@ Phases:
   [ ] P11 Launch readiness
 
 Modules & Apps Status:
-  [✓] packages/config     [✓] packages/shared (99.7% cov) [✓] packages/db (RLS + §21 seed)
-  [✓] apps/api (90.4%)    [✓] apps/worker (scaffold)      [✓] apps/guest (PWA shell)
-  [▓] apps/console (+Admin)[✓] packages/ui (tokens+axe)   [✓] packages/payments (iface+mock)
+  [✓] packages/config     [✓] packages/shared (99.7% cov) [✓] packages/db (RLS + 0002 migr + §21 seed)
+  [✓] apps/api (91.76%)   [✓] apps/worker (scaffold)      [✓] apps/guest (PWA shell)
+  [▓] apps/console (Floor+Admin) [✓] packages/ui (tokens+axe) [✓] packages/payments (iface+mock)
   [✓] packages/email      [✓] packages/games
 
 Features (F1–F12):
-  F1 QR/Sessions [░]  F2 Menu [▓]      F3 Cart/Order [░]  F4 Staff Ops [░]
+  F1 QR/Sessions [█]  F2 Menu [▓]      F3 Cart/Order [░]  F4 Staff Ops [░]
   F5 KDS [░]          F6 Engage [░]    F7 Floor/Help [░]  F8 Billing/Pay [░]
   F9 Receipts/Rev [░] F10 Console [▓]  F11 Admin [▓]      F12 Notify [░]
 ```
@@ -96,8 +96,8 @@ Features (F1–F12):
 ---
 
 ## 1. CURRENT STATE
-- Current phase: `P1 — Catalog & Admin basics` · Status: `done` (Transitioning to `P2 — Floor, Tables, QR, Sessions`)
-- Last green build: local working tree (committing P1 next) · Test counts: unit `43` · integration `12` (4 DB RLS + 8 API Auth/Outbox/Catalog) · e2e `0`
+- Current phase: `P2 — Floor, Tables, QR, Sessions` · Status: `done` (Transitioning to `P3 — Guest menu, cart, ordering`)
+- Last green build: local working tree (committing P2 next) · Test counts: API `17` tests (`4` files, `91.76%` lines/stmts, `76.11%` branches, `97.29%` funcs) + Console `4` tests + Shared `30` tests + DB `5` tests + UI/Guest/Payments/Email/Games/Worker all green
 - Running locally with: `./scripts/with-local-pg.sh ./node_modules/.bin/pnpm dev` (ports: guest `3000`, console `5173`, api `4000`)
 
 ---
@@ -106,8 +106,8 @@ Features (F1–F12):
 | Phase | Status | Exit criteria met? | Evidence (test/report path) |
 |---|---|---|---|
 | P0 — Foundation | done | yes | Commit `919f32c`: build/typecheck/lint/tests green, PG17 RLS across 45+ tables, Auth/RBAC/Outbox/WS integration green, `/readyz` verified |
-| P1 — Catalog & Admin basics | done | yes | `packages/shared/src/__tests__/catalog.test.ts` (DST/overnight schedules, allergen matrix, i18n fallback; 99.73% cov), `packages/db/src/seed.ts` (45 dishes, 18 tables, 6 stations, 2 deals), `apps/api/src/__tests__/catalog.integration.test.ts` (< 120 KB gz, ETag 304, 86 outbox->WS), `apps/console/src/App.test.tsx` (Admin Menu Manager + axe) |
-| P2 — Floor, Tables, QR, Sessions | not-started | no | — |
+| P1 — Catalog & Admin basics | done | yes | Commit `f2df027`: `packages/shared/src/__tests__/catalog.test.ts` (DST/overnight schedules, allergen matrix, i18n fallback; 99.73% cov), `packages/db/src/seed.ts` (45 dishes, 18 tables, 6 stations, 2 deals), `apps/api/src/__tests__/catalog.integration.test.ts` (< 120 KB gz, ETag 304, 86 outbox->WS), `apps/console/src/App.test.tsx` (Admin Menu Manager + axe) |
+| P2 — Floor, Tables, QR, Sessions | done | yes | Migration `0002_p2_join_requests` (`session_join_requests` w/ RLS), `apps/api/src/lib/qr.ts` (HMAC-SHA256 truncated-16B, 100% cov), `apps/api/src/__tests__/qr-sessions.integration.test.ts` (20-parallel QR scan concurrency -> 1 active session, tamper audit + 403, rotation invalidating old QR, `staff_code`/`host_approval` flows, geofence soft warning, dirty/blocked 409, printable A4 SVG QR sheet, idle expiry), `apps/console/src/components/FloorEditor.tsx` (+ axe) |
 | P3 — Guest menu, cart, ordering | not-started | no | — |
 | P4 — Staff orders & table ops | not-started | no | — |
 | P5 — Kitchen Display System | not-started | no | — |
@@ -121,16 +121,16 @@ Features (F1–F12):
 ---
 
 ## 3. NEXT ACTION
-Implement Phase P2 — Floor, Tables, QR, Sessions:
-1. Add QR HMAC-SHA256 signing/verification helpers (`sig = base64url(HMAC_SHA256(secret, venueId|tableId|keyVersion))` truncated to 16 bytes) and guest session token/cookie schemas in `packages/shared` + `apps/api`.
-2. Add admin floor/section/table CRUD + QR key rotation + SVG/PDF QR sheet generation endpoints in `apps/api/src/routes/admin-floor.ts`.
-3. Add guest session endpoints (`POST /v1/guest/sessions/resolve`, join-requests/approve/code, `GET /v1/guest/session`, `PATCH /v1/guest/participant`) enforcing `session_join_mode` (`open`/`host_approval`/`staff_code`), `table_sessions` partial unique concurrency handling, guest WS JWT, and room authorization (`session:{id}`, `table:{id}`, `venue:{id}:menu`).
-4. Add interactive Floor Editor & QR Manager UI in `apps/console` and run concurrency tests (20 parallel QR scans -> 1 active session) + tamper tests (403).
+Implement Phase P3 — Guest menu, cart, ordering:
+1. Extend `packages/shared` with pure cart/deal pricing helpers and Zod schemas for `cart/items`, `cart/validate`, and `orders` (`submit`/`cancel`).
+2. Extend `apps/api/src/plugins/idempotency.ts` for `request.guest` and `apps/api/src/routes/sync.ts` for guest room resync (`session:{id}`, `table:{id}`, `venue:{id}:menu`).
+3. Implement `PUT /v1/guest/cart/items`, `DELETE /v1/guest/cart/items/:id`, `POST /v1/guest/cart/validate`, `POST /v1/guest/orders` (server-authoritative re-pricing, snapshot tax/allergens/name, atomic stock decrement, partial accept UX error, cooldown/limit checks, `order.submitted` outbox event), and `POST /v1/guest/orders/:id/cancel`.
+4. Build mobile-first Next.js Guest PWA (`apps/guest`) for `/t/[tableCode]` landing, menu search/filter/allergen exclusion profile, customization drawer, shared realtime cart, live order stepper, and IndexedDB offline resilience.
 
 ---
 
 ## 4. IN-FLIGHT / UNCOMMITTED
-- Phase P1 verified and ready to commit on `main`.
+- None (Phase P2 verified cleanly and committing on `main`).
 
 ---
 
@@ -176,14 +176,15 @@ Implement Phase P2 — Floor, Tables, QR, Sessions:
 ## 10. API / EVENT / SCHEMA CHANGELOG
 - `2026-11-28`: P0 baseline schema (`0001_init`), RLS across all 45+ `tenant_id` tables, append-only triggers on `order_events`/`loyalty_ledger`/`audit_logs`, Auth/PIN/TOTP/Devices/Audit/Sync/Ops REST API (`docs/api/openapi.json`), Socket.IO gateway + outbox publisher.
 - `2026-11-28`: P1 added `GET /v1/public/venues/:slug`, `GET /v1/public/venues/:slug/menu` (ETag/304, schedule eval, i18n fallback, filters), `/v1/admin/menus|categories|items|allergens|media|catalog/export`, `PATCH /v1/admin/items/:id/availability` (86 outbox event), Admin Menu Manager UI, and full 45-item §21 Spice & Co. seed.
+- `2026-11-28`: P2 added `0002_p2_join_requests` (`session_join_requests`), HMAC-SHA256 QR signing & rotation (`POST /v1/admin/tables/:id/qr/rotate`, `GET /v1/admin/qr/sheet`), `/v1/admin/floors|sections|tables`, `/v1/guest/sessions/resolve|code|join-requests|approve`, `GET /v1/guest/session`, `PATCH /v1/guest/participant`, guest JWT + cookie auth & WS room bounds, and Console SVG `FloorEditor`.
 
 ---
 
 ## 11. TEST & PERF EVIDENCE
 - **@tableflow/shared**: 7 test files, 30 unit + property tests — **99.73%** lines/stmts, **96.16%** branches, **100%** functions.
 - **@tableflow/db**: 2 test files, 5 tests (1 unit + 4 real PG17 RLS/trigger/index integration tests).
-- **@tableflow/api**: 3 test files, 13 tests (5 unit + 8 real PG17 integration tests) — **90.41%** lines/stmts, **76.39%** branches, **96.61%** functions. Public 45-item Spice & Co. menu payload verified `< 120 KB` gzipped.
-- **@tableflow/console**: 1 test file, 3 tests (RBAC nav + Admin Menu Manager 86/preview/create + `axe-core` clean; Vite prod bundle 86.34 kB gzip).
+- **@tableflow/api**: 4 test files, 17 tests (6 unit + 11 real PG17 integration tests) — **91.76%** lines/stmts, **76.11%** branches, **97.29%** functions. Public 45-item Spice & Co. menu payload verified `< 120 KB` gzipped; 20 parallel QR scans produce 1 active session.
+- **@tableflow/console**: 1 test file, 4 tests (RBAC nav + Admin Menu Manager + SVG `FloorEditor` QR rotation + `axe-core` clean).
 - **@tableflow/ui**, **@tableflow/guest**, **@tableflow/payments**, **@tableflow/email**, **@tableflow/games**, **@tableflow/worker**: all passing.
 
 ---

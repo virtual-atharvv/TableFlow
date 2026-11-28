@@ -10,14 +10,16 @@ import {
   RoleSchema,
   type ApiEnv,
   type DeviceActor,
+  type GuestActor,
   type StaffActor,
 } from '@tableflow/shared';
 import { withSystemDb } from '@tableflow/db';
 import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
 import type { MetricsRegistry } from '../lib/metrics.js';
+import { verifyGuestToken } from '../lib/qr.js';
 import type { RedisManager } from '../lib/redis.js';
 
-type SocketActor = StaffActor | DeviceActor;
+type SocketActor = StaffActor | DeviceActor | GuestActor;
 
 interface SocketData {
   actor?: SocketActor;
@@ -32,9 +34,26 @@ export interface RealtimeGatewayDeps {
   readonly logger: Logger;
 }
 
-function isActorAuthorizedForRoom(actor: SocketActor, room: string, venueBelongsToTenant: boolean): boolean {
+function isActorAuthorizedForRoom(
+  actor: SocketActor,
+  room: string,
+  venueBelongsToTenant: boolean,
+): boolean {
   const parsed = parseRoom(room);
   if (parsed === null) {
+    return false;
+  }
+
+  if (actor.kind === 'guest') {
+    if (parsed.kind === 'session') {
+      return parsed.sessionId === actor.sessionId;
+    }
+    if (parsed.kind === 'table') {
+      return parsed.tableId === actor.tableId;
+    }
+    if (parsed.kind === 'venue_channel' && parsed.channel === 'menu') {
+      return parsed.venueId === actor.venueId;
+    }
     return false;
   }
 
@@ -51,7 +70,6 @@ function isActorAuthorizedForRoom(actor: SocketActor, room: string, venueBelongs
     return true;
   }
 
-  // Session/table/game rooms for staff require venue scoping (checked via DB if needed in P2+)
   return venueBelongsToTenant;
 }
 
@@ -61,7 +79,7 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
       origin: [deps.env.GUEST_PUBLIC_URL, deps.env.CONSOLE_PUBLIC_URL],
       credentials: true,
     },
-    pingInterval: 25_000, // §9.4
+    pingInterval: 25_000,
     pingTimeout: 20_000,
     maxHttpBufferSize: 100 * 1024,
   });
@@ -76,7 +94,20 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
   io.use((socket: Socket, next) => {
     void (async () => {
       try {
-        const authPayload = socket.handshake.auth as { token?: unknown; deviceToken?: unknown };
+        const authPayload = socket.handshake.auth as {
+          token?: unknown;
+          deviceToken?: unknown;
+          guestToken?: unknown;
+        };
+        if (typeof authPayload.guestToken === 'string' && authPayload.guestToken.length > 0) {
+          const guest = await verifyGuestToken(
+            authPayload.guestToken,
+            deps.env.GUEST_SESSION_SECRET,
+          );
+          (socket.data as SocketData).actor = guest;
+          next();
+          return;
+        }
         if (typeof authPayload.token === 'string' && authPayload.token.length > 0) {
           const actor = await verifyAccessToken(authPayload.token, deps.env.JWT_ACCESS_SECRET);
           (socket.data as SocketData).actor = actor;

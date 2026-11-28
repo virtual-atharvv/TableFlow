@@ -540,6 +540,21 @@ model SessionParticipant {
   @@map("session_participants")
 }
 
+model SessionJoinRequest {
+  id                    String    @id @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  sessionId             String    @map("session_id") @db.Uuid
+  deviceFingerprintHash String    @map("device_fingerprint_hash")
+  displayName           String    @map("display_name")
+  status                String    @default("pending")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt            DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([sessionId, status])
+  @@map("session_join_requests")
+}
+
 model Cart {
   id        String   @id @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
+import { SignJWT } from 'jose';
 import {
   blindIndex,
   computeTotpCode,
@@ -16,6 +17,7 @@ import {
 } from '../lib/crypto.js';
 import { createLogger } from '../lib/logger.js';
 import { MetricsRegistry } from '../lib/metrics.js';
+import { haversineDistanceMeters, signGuestToken, verifyGuestToken } from '../lib/qr.js';
 import { RateLimiter } from '../lib/rate-limit.js';
 import { RedisManager } from '../lib/redis.js';
 
@@ -105,5 +107,40 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     const strictMgr = new RedisManager('redis://127.0.0.1:63999', false, logger);
     expect(await strictMgr.connect()).toBe('down');
     expect(await strictMgr.checkHealth()).toBe('down');
+  });
+
+  it('verifies guest JWTs, rejects malformed claims/signatures, and measures geofence distance', async () => {
+    const secret = 'test-guest-session-secret-minimum-32-chars!!';
+    const token = await signGuestToken(
+      {
+        kind: 'guest',
+        tenantId: '019372a1-0000-7000-8000-000000000001',
+        venueId: '019372a1-0000-7000-8000-000000000002',
+        tableId: '019372a1-0000-7000-8000-000000000003',
+        sessionId: '019372a1-0000-7000-8000-000000000004',
+        participantId: '019372a1-0000-7000-8000-000000000005',
+        isHost: true,
+        displayName: 'Host',
+      },
+      secret,
+      60,
+    );
+    const verified = await verifyGuestToken(token, secret);
+    expect(verified.participantId).toBe('019372a1-0000-7000-8000-000000000005');
+
+    await expect(verifyGuestToken('not.a.jwt', secret)).rejects.toThrow();
+
+    const malformedClaimsJwt = await new SignJWT({ actor: { kind: 'guest', bad: true } })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer('tableflow')
+      .setAudience('tableflow-guest')
+      .setExpirationTime('60s')
+      .sign(new TextEncoder().encode(secret));
+    await expect(verifyGuestToken(malformedClaimsJwt, secret)).rejects.toThrow(
+      /Invalid guest session claims/,
+    );
+
+    expect(haversineDistanceMeters(12.9716, 77.5946, 12.9716, 77.5946)).toBeCloseTo(0, 2);
+    expect(haversineDistanceMeters(12.9716, 77.5946, 28.6139, 77.209)).toBeGreaterThan(1_000_000);
   });
 });

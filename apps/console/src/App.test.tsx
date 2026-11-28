@@ -76,4 +76,37 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(results.violations).toEqual([]);
   });
+
+  it('renders FloorEditor SVG map and rotates table QR key version cleanly', async () => {
+    const { container } = render(
+      <ConsoleShell
+        role="manager"
+        activePath="/floor"
+        initialTables={[
+          {
+            id: 't1',
+            code: 'T01',
+            label: 'Table 1',
+            seats: 4,
+            shape: 'rect',
+            x: 80,
+            y: 80,
+            w: 96,
+            h: 84,
+            status: 'free',
+            qrKeyVersion: 1,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('img', { name: 'Interactive restaurant floor map' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate QR Key' }));
+    expect(screen.getByText(/QR v2/)).toBeTruthy();
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
 });
