@@ -6,5 +6,6 @@ export * from './rbac.js';
 export * from './i18n.js';
 export * from './events.js';
 export * from './catalog.js';
+export * from './ordering.js';
 export * from './state-machines/index.js';
 export * from './schemas/index.js';

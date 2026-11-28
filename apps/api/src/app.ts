@@ -33,6 +33,7 @@ import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
 import { registerAdminFloorRoutes } from './routes/admin-floor.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
+import { registerGuestOrderingRoutes } from './routes/guest-ordering.js';
 import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
@@ -207,6 +208,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerAdminFloorRoutes(fastify, pool, env);
   registerPublicCatalogRoutes(fastify, pool);
   registerGuestSessionRoutes(fastify, { pool, env, rateLimiter });
+  registerGuestOrderingRoutes(fastify, pool);
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({

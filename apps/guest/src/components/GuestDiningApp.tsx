@@ -1,0 +1,865 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import {
+  formatMinorCurrency,
+  translate,
+  uuidv7,
+  type EventEnvelope,
+  type SupportedLocale,
+} from '@tableflow/shared';
+import { Button } from '@tableflow/ui';
+import {
+  cancelGuestOrder,
+  createHostJoinRequest,
+  fetchGuestCartState,
+  fetchGuestSessionSnapshot,
+  fetchPublicMenu,
+  fetchPublicVenue,
+  getApiBaseUrl,
+  GuestApiError,
+  loadStoredGuestToken,
+  removeGuestCartItem,
+  resolveTableSession,
+  saveStoredGuestToken,
+  submitGuestOrder,
+  syncGuestRoomEvents,
+  updateGuestParticipant,
+  upsertGuestCartItem,
+  verifySessionStaffCode,
+  type ApiErrorPayload,
+  type GuestCartState,
+  type GuestSessionSnapshot,
+  type PublicMenu,
+  type PublicMenuItem,
+  type PublicVenue,
+  type SessionResolveResult,
+} from '../lib/guest-api';
+import {
+  clearOfflineCartQueue,
+  enqueueOfflineCartMutation,
+  readOfflineCartQueue,
+  readOfflineValue,
+  writeOfflineValue,
+} from '../lib/offline-store';
+import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
+import { ItemDetailSheet } from './ItemDetailSheet';
+
+const COMMON_ALLERGENS = [
+  'peanuts',
+  'nuts',
+  'milk',
+  'gluten',
+  'egg',
+  'soy',
+  'sesame',
+  'shellfish',
+  'sulphites',
+] as const;
+
+type DietaryFilter = 'all' | 'veg' | 'vegan' | 'halal' | 'gluten_free';
+
+interface GuestDiningAppProps {
+  readonly venueSlug: string;
+  readonly tableCode: string;
+  readonly qrSig: string;
+}
+
+export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppProps) {
+  const [locale, setLocale] = useState<SupportedLocale>('en');
+  const [venue, setVenue] = useState<PublicVenue | null>(null);
+  const [menu, setMenu] = useState<PublicMenu | null>(null);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [sessionState, setSessionState] = useState<SessionResolveResult | null>(null);
+  const [sessionSnap, setSessionSnap] = useState<GuestSessionSnapshot | null>(null);
+  const [cart, setCart] = useState<GuestCartState | null>(null);
+
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isOffline, setIsOffline] = useState(false);
+
+  const [staffCodeInput, setStaffCodeInput] = useState('');
+  const [joinNameInput, setJoinNameInput] = useState('');
+  const [joinStatusMsg, setJoinStatusMsg] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [dietary, setDietary] = useState<DietaryFilter>('all');
+  const [maxSpice, setMaxSpice] = useState<number>(5);
+  const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+
+  const [activeItem, setActiveItem] = useState<PublicMenuItem | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [submitError, setSubmitError] = useState<ApiErrorPayload | null>(null);
+
+  const pendingOrderIdemRef = useRef<string>(uuidv7());
+  const lastSeqRef = useRef<Record<string, number>>({});
+
+  const refreshCartAndSession = useCallback(async (token: string) => {
+    const [nextSnap, nextCart] = await Promise.all([
+      fetchGuestSessionSnapshot(token),
+      fetchGuestCartState(token),
+    ]);
+    setSessionSnap(nextSnap);
+    setCart(nextCart);
+    const me = nextSnap.participants.find((p) => p.id === nextSnap.currentParticipantId);
+    if (me !== undefined) {
+      setExcludedAllergens([...me.excluded_allergens]);
+    }
+  }, []);
+
+  const hydrateCatalog = useCallback(
+    async (slug: string, lang: SupportedLocale) => {
+      const cacheKey = `tf_menu_cache_${slug}_${lang}`;
+      try {
+        const [v, m] = await Promise.all([fetchPublicVenue(slug), fetchPublicMenu(slug, lang)]);
+        setVenue(v);
+        setMenu(m);
+        setIsOffline(false);
+        await writeOfflineValue(`tf_venue_cache_${slug}`, v);
+        await writeOfflineValue(cacheKey, m);
+      } catch (err) {
+        const [cachedV, cachedM] = await Promise.all([
+          readOfflineValue<PublicVenue>(`tf_venue_cache_${slug}`),
+          readOfflineValue<PublicMenu>(cacheKey),
+        ]);
+        if (cachedV !== null && cachedM !== null) {
+          setVenue(cachedV);
+          setMenu(cachedM);
+          setIsOffline(true);
+        } else {
+          throw err;
+        }
+      }
+    },
+    [],
+  );
+
+  // Initial boot: resolve table session + load venue + load menu
+  useEffect(() => {
+    let active = true;
+    const boot = async () => {
+      setLoading(true);
+      setBootError(null);
+      try {
+        await hydrateCatalog(venueSlug, 'en');
+
+        const existingToken = loadStoredGuestToken(venueSlug, tableCode);
+        if (qrSig.length > 0) {
+          const resolved = await resolveTableSession({ venueSlug, tableCode, k: qrSig });
+          if (!active) {
+            return;
+          }
+          setSessionState(resolved);
+          if (resolved.status === 'joined' && resolved.guestToken !== undefined) {
+            saveStoredGuestToken(venueSlug, tableCode, resolved.guestToken);
+            setGuestToken(resolved.guestToken);
+            await refreshCartAndSession(resolved.guestToken);
+          }
+        } else if (existingToken !== null) {
+          setGuestToken(existingToken);
+          await refreshCartAndSession(existingToken);
+        } else {
+          setBootError('Scan your printed table QR code to start ordering.');
+        }
+      } catch (err) {
+        if (!active) {
+          return;
+        }
+        setBootError(err instanceof Error ? err.message : 'Unable to load table session.');
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    void boot();
+    return () => {
+      active = false;
+    };
+  }, [hydrateCatalog, qrSig, refreshCartAndSession, tableCode, venueSlug]);
+
+  // Reload localized menu cleanly on language switch
+  const handleLocaleSwitch = async (nextLocale: SupportedLocale) => {
+    setLocale(nextLocale);
+    try {
+      await hydrateCatalog(venueSlug, nextLocale);
+      if (guestToken !== null) {
+        await updateGuestParticipant(guestToken, { locale: nextLocale });
+        await refreshCartAndSession(guestToken);
+      }
+    } catch {
+      // stay on fallback catalog cleanly
+    }
+  };
+
+  // Offline / online queue flush
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOffline(false);
+      if (guestToken === null || sessionSnap === null) {
+        return;
+      }
+      void (async () => {
+        const queued = await readOfflineCartQueue(sessionSnap.session.id);
+        for (const q of queued) {
+          await upsertGuestCartItem(
+            guestToken,
+            {
+              itemId: q.itemId,
+              variantId: q.variantId,
+              modifierIds: q.modifierIds,
+              qty: q.qty,
+              notes: q.notes,
+            },
+            q.id,
+          );
+        }
+        if (queued.length > 0) {
+          await clearOfflineCartQueue(sessionSnap.session.id);
+          await refreshCartAndSession(guestToken);
+        }
+      })();
+    };
+    const handleOffline = () => { setIsOffline(true); };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [guestToken, refreshCartAndSession, sessionSnap]);
+
+  // Socket.IO realtime subscription & /v1/sync reconnect recovery
+  useEffect(() => {
+    if (guestToken === null || sessionSnap === null || venue === null) {
+      return;
+    }
+    const sessionRoom = `session:${sessionSnap.session.id}`;
+    const menuRoom = `venue:${venue.id}:menu`;
+    const socket: Socket = io(getApiBaseUrl(), {
+      auth: { guestToken },
+      transports: ['websocket'],
+      autoConnect: true,
+    });
+
+    const resyncRooms = async () => {
+      try {
+        for (const room of [sessionRoom, menuRoom]) {
+          const synced = await syncGuestRoomEvents(
+            guestToken,
+            room,
+            lastSeqRef.current[room] ?? 0,
+          );
+          const maxSeq = synced.events.reduce((m, e) => Math.max(m, e.seq), 0);
+          if (maxSeq > 0) {
+            lastSeqRef.current[room] = maxSeq;
+          }
+        }
+        await refreshCartAndSession(guestToken);
+      } catch {
+        // silent resync fallback
+      }
+    };
+
+    socket.on('connect', () => {
+      socket.emit('room:join', sessionRoom);
+      socket.emit('room:join', menuRoom);
+      void resyncRooms();
+    });
+
+    socket.on('event', (ev: EventEnvelope) => {
+      lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
+      if (ev.type === 'menu.availability_changed' || ev.type === 'menu.published') {
+        void hydrateCatalog(venueSlug, locale);
+      }
+      if (
+        ev.type === 'cart.updated' ||
+        ev.type.startsWith('order.')
+      ) {
+        void refreshCartAndSession(guestToken);
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [guestToken, hydrateCatalog, locale, refreshCartAndSession, sessionSnap, venue, venueSlug]);
+
+  const toggleAllergenExclusion = async (code: string) => {
+    const next = excludedAllergens.includes(code)
+      ? excludedAllergens.filter((c) => c !== code)
+      : [...excludedAllergens, code];
+    setExcludedAllergens(next);
+    if (guestToken !== null) {
+      await updateGuestParticipant(guestToken, { excludedAllergens: next });
+    }
+  };
+
+  const handleAddToCart = async (selection: {
+    readonly itemId: string;
+    readonly variantId: string | null;
+    readonly modifierIds: readonly string[];
+    readonly qty: number;
+    readonly notes: string | null;
+  }) => {
+    if (guestToken === null || sessionSnap === null) {
+      return;
+    }
+    const idem = uuidv7();
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await enqueueOfflineCartMutation(sessionSnap.session.id, {
+        id: idem,
+        ...selection,
+      });
+      setIsOffline(true);
+      return;
+    }
+    await upsertGuestCartItem(guestToken, selection, idem);
+    await refreshCartAndSession(guestToken);
+  };
+
+  const handleUpdateCartQty = async (
+    cartItemId: string,
+    itemId: string,
+    variantId: string | null,
+    modifierIds: readonly string[],
+    qty: number,
+    notes: string | null,
+  ) => {
+    if (guestToken === null) {
+      return;
+    }
+    await upsertGuestCartItem(guestToken, {
+      cartItemId,
+      itemId,
+      variantId,
+      modifierIds,
+      qty,
+      notes,
+    });
+    await refreshCartAndSession(guestToken);
+  };
+
+  const handleRemoveCartItem = async (cartItemId: string) => {
+    if (guestToken === null) {
+      return;
+    }
+    await removeGuestCartItem(guestToken, cartItemId);
+    await refreshCartAndSession(guestToken);
+  };
+
+  const handleSubmitOrder = async (ageConfirmed: boolean) => {
+    if (guestToken === null || cart === null) {
+      return;
+    }
+    setSubmitError(null);
+    try {
+      await submitGuestOrder(
+        guestToken,
+        { ageConfirmed, expectedCartVersion: cart.version },
+        pendingOrderIdemRef.current,
+      );
+      pendingOrderIdemRef.current = uuidv7();
+      await refreshCartAndSession(guestToken);
+    } catch (err) {
+      if (err instanceof GuestApiError) {
+        if (err.payload.status >= 400 && err.payload.status < 500) {
+          pendingOrderIdemRef.current = uuidv7();
+        }
+        setSubmitError(err.payload);
+      } else {
+        setSubmitError({ status: 500, message: 'Failed to submit order' });
+      }
+    }
+  };
+
+  const handleRemoveUnavailableAndRetry = async (
+    unavailableIds: readonly string[],
+    ageConfirmed: boolean,
+  ) => {
+    if (guestToken === null) {
+      return;
+    }
+    for (const id of unavailableIds) {
+      await removeGuestCartItem(guestToken, id);
+    }
+    await refreshCartAndSession(guestToken);
+    setSubmitError(null);
+    pendingOrderIdemRef.current = uuidv7();
+    await submitGuestOrder(guestToken, { ageConfirmed }, pendingOrderIdemRef.current);
+    pendingOrderIdemRef.current = uuidv7();
+    await refreshCartAndSession(guestToken);
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    if (guestToken === null) {
+      return;
+    }
+    await cancelGuestOrder(guestToken, orderId);
+    await refreshCartAndSession(guestToken);
+  };
+
+  const handleVerifyStaffCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sessionState === null) {
+      return;
+    }
+    try {
+      const joined = await verifySessionStaffCode(
+        sessionState.sessionId,
+        staffCodeInput,
+        joinNameInput.trim().length > 0 ? joinNameInput.trim() : undefined,
+      );
+      setSessionState(joined);
+      if (joined.guestToken !== undefined) {
+        saveStoredGuestToken(venueSlug, tableCode, joined.guestToken);
+        setGuestToken(joined.guestToken);
+        await refreshCartAndSession(joined.guestToken);
+      }
+    } catch (err) {
+      setJoinStatusMsg(err instanceof Error ? err.message : 'Invalid join code');
+    }
+  };
+
+  const handleSendJoinRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sessionState === null) {
+      return;
+    }
+    await createHostJoinRequest(
+      sessionState.sessionId,
+      joinNameInput.trim().length > 0 ? joinNameInput.trim() : 'Table Guest',
+    );
+    setJoinStatusMsg('Request sent to your table host. Ask them to tap Approve!');
+  };
+
+  const allCategories = useMemo(
+    () => (menu?.menus ?? []).flatMap((m) => m.categories),
+    [menu],
+  );
+
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const excludedSet = new Set(excludedAllergens);
+
+    return allCategories
+      .filter((c) => selectedCategoryId === 'all' || c.id === selectedCategoryId)
+      .map((cat) => ({
+        ...cat,
+        items: cat.items.filter((item) => {
+          if (q.length > 0) {
+            const hay = `${item.name} ${item.description}`.toLowerCase();
+            if (!hay.includes(q)) {
+              return false;
+            }
+          }
+          if (dietary === 'veg' && !item.dietary.vegetarian) {
+            return false;
+          }
+          if (dietary === 'vegan' && !item.dietary.vegan) {
+            return false;
+          }
+          if (dietary === 'halal' && !item.dietary.halal) {
+            return false;
+          }
+          if (dietary === 'gluten_free' && !item.dietary.glutenFree) {
+            return false;
+          }
+          if (item.spiceLevel > maxSpice) {
+            return false;
+          }
+          if (
+            excludedSet.size > 0 &&
+            item.allergens.some((a) => excludedSet.has(a.code.toLowerCase()))
+          ) {
+            return false;
+          }
+          return true;
+        }),
+      }))
+      .filter((cat) => cat.items.length > 0);
+  }, [allCategories, dietary, excludedAllergens, maxSpice, search, selectedCategoryId]);
+
+  const primaryColor =
+    typeof venue?.brandTheme['primary'] === 'string' ? venue.brandTheme['primary'] : '#b45309';
+
+  if (loading) {
+    return (
+      <main style={{ maxWidth: '520px', margin: '0 auto', padding: '24px' }}>
+        <p role="status">{translate(locale, 'common.loading')}</p>
+      </main>
+    );
+  }
+
+  if (bootError !== null) {
+    return (
+      <main style={{ maxWidth: '520px', margin: '0 auto', padding: '24px' }}>
+        <h1>{venue?.name ?? 'TableFlow Dining'}</h1>
+        <p role="alert">{bootError}</p>
+      </main>
+    );
+  }
+
+  if (sessionState?.status === 'requires_staff_code') {
+    return (
+      <main style={{ maxWidth: '520px', margin: '0 auto', padding: '24px' }}>
+        <h1>{venue?.name ?? 'TableFlow Dining'}</h1>
+        <p>{translate(locale, 'guest.tableLabel', { table: tableCode })}</p>
+        {sessionState.geofenceWarning === true ? (
+          <p role="note">Outside venue perimeter — enter your server&apos;s 4-character table code.</p>
+        ) : null}
+        <form onSubmit={(e) => void handleVerifyStaffCode(e)}>
+          <label htmlFor="join-code-input" style={{ display: 'block', marginBottom: '6px' }}>
+            4-character Table Code
+          </label>
+          <input
+            id="join-code-input"
+            value={staffCodeInput}
+            maxLength={4}
+            required
+            onChange={(e) => { setStaffCodeInput(e.target.value.toUpperCase()); }}
+            style={{ padding: '10px', width: '100%', boxSizing: 'border-box', marginBottom: '10px' }}
+          />
+          <Button type="submit" variant="primary">
+            Join Table
+          </Button>
+          {joinStatusMsg !== null ? <p role="alert">{joinStatusMsg}</p> : null}
+        </form>
+      </main>
+    );
+  }
+
+  if (sessionState?.status === 'requires_host_approval') {
+    return (
+      <main style={{ maxWidth: '520px', margin: '0 auto', padding: '24px' }}>
+        <h1>{venue?.name ?? 'TableFlow Dining'}</h1>
+        <p>Table {tableCode} already has a host. Send a quick request to join their cart.</p>
+        <form onSubmit={(e) => void handleSendJoinRequest(e)}>
+          <label htmlFor="guest-name-input" style={{ display: 'block', marginBottom: '6px' }}>
+            Your Name
+          </label>
+          <input
+            id="guest-name-input"
+            value={joinNameInput}
+            onChange={(e) => { setJoinNameInput(e.target.value); }}
+            placeholder="e.g. Priya"
+            style={{ padding: '10px', width: '100%', boxSizing: 'border-box', marginBottom: '10px' }}
+          />
+          <Button type="submit" variant="primary">
+            Request Host Approval
+          </Button>
+          {joinStatusMsg !== null ? <p role="status">{joinStatusMsg}</p> : null}
+        </form>
+      </main>
+    );
+  }
+
+  const totalCartItems = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
+
+  return (
+    <div style={{ paddingBottom: '92px' }}>
+      <main
+        style={{
+          maxWidth: '560px',
+          margin: '0 auto',
+          padding: '16px',
+          boxSizing: 'border-box',
+        }}
+      >
+        <header
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+            paddingBottom: '12px',
+            borderBottom: `3px solid ${primaryColor}`,
+          }}
+        >
+          <div>
+            <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{venue?.name ?? 'Menu'}</h1>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px', fontSize: '0.85rem' }}>
+              <span>{translate(locale, 'guest.tableLabel', { table: tableCode })}</span>
+              {sessionSnap !== null ? (
+                <span
+                  style={{
+                    backgroundColor: '#f1f5f9',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    fontWeight: 700,
+                  }}
+                >
+                  Code: {sessionSnap.session.code}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <Button
+              variant="secondary"
+              aria-label="Toggle language"
+              onClick={() => void handleLocaleSwitch(locale === 'en' ? 'hi' : 'en')}
+            >
+              {locale === 'en' ? 'हिन्दी' : 'EN'}
+            </Button>
+            <Button variant="secondary">{translate(locale, 'guest.callWaiter')}</Button>
+          </div>
+        </header>
+
+        {isOffline ? (
+          <div
+            role="status"
+            style={{
+              marginTop: '10px',
+              padding: '10px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              color: '#92400e',
+              fontSize: '0.9rem',
+            }}
+          >
+            {translate(locale, 'common.offline')}
+          </div>
+        ) : null}
+
+        <p
+          style={{
+            marginTop: '10px',
+            padding: '8px 10px',
+            borderRadius: '8px',
+            backgroundColor: '#f8fafc',
+            fontSize: '0.82rem',
+            color: 'var(--tf-color-text-muted)',
+          }}
+        >
+          {translate(locale, 'guest.allergenDisclaimer')}
+        </p>
+
+        {menu !== null && menu.deals.length > 0 ? (
+          <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', marginTop: '8px' }}>
+            {menu.deals.map((d) => (
+              <div
+                key={d.id}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: '#fffbeb',
+                  border: '1px solid #fde68a',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                ★ {d.name}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <section aria-label="Search and dietary filters" style={{ marginTop: '14px' }}>
+          <label htmlFor="menu-search" style={{ position: 'absolute', left: '-9999px' }}>
+            Search dishes
+          </label>
+          <input
+            id="menu-search"
+            type="search"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); }}
+            placeholder={translate(locale, 'guest.searchPlaceholder')}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1px solid var(--tf-color-border)',
+              minHeight: '44px',
+            }}
+          />
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+            {(
+              [
+                ['all', 'All'],
+                ['veg', 'Veg'],
+                ['vegan', 'Vegan'],
+                ['halal', 'Halal'],
+                ['gluten_free', 'GF'],
+              ] as const
+            ).map(([val, label]) => (
+              <Button
+                key={val}
+                variant={dietary === val ? 'primary' : 'secondary'}
+                onClick={() => { setDietary(val); }}
+              >
+                {label}
+              </Button>
+            ))}
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', marginLeft: 'auto' }}>
+              Max Spice:
+              <select
+                aria-label="Maximum spice level"
+                value={maxSpice}
+                onChange={(e) => { setMaxSpice(Number(e.target.value)); }}
+                style={{ minHeight: '44px', borderRadius: '8px', padding: '0 8px' }}
+              >
+                <option value={5}>Any (0–5)</option>
+                <option value={3}>Medium (≤3)</option>
+                <option value={1}>Mild (≤1)</option>
+              </select>
+            </label>
+          </div>
+
+          <details style={{ marginTop: '10px' }}>
+            <summary style={{ cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600 }}>
+              Exclude allergens ({excludedAllergens.length} selected)
+            </summary>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+              {COMMON_ALLERGENS.map((code) => {
+                const active = excludedAllergens.includes(code);
+                return (
+                  <Button
+                    key={code}
+                    variant={active ? 'primary' : 'secondary'}
+                    aria-pressed={active}
+                    onClick={() => void toggleAllergenExclusion(code)}
+                  >
+                    No {code}
+                  </Button>
+                );
+              })}
+            </div>
+          </details>
+        </section>
+
+        <nav
+          aria-label="Menu categories"
+          style={{ display: 'flex', gap: '6px', overflowX: 'auto', marginTop: '14px', paddingBottom: '4px' }}
+        >
+          <Button
+            variant={selectedCategoryId === 'all' ? 'primary' : 'secondary'}
+            onClick={() => { setSelectedCategoryId('all'); }}
+          >
+            All Categories
+          </Button>
+          {allCategories.map((cat) => (
+            <Button
+              key={cat.id}
+              variant={selectedCategoryId === cat.id ? 'primary' : 'secondary'}
+              onClick={() => { setSelectedCategoryId(cat.id); }}
+            >
+              {cat.name}
+            </Button>
+          ))}
+        </nav>
+
+        <section aria-label="Dish catalog" style={{ marginTop: '16px' }}>
+          {filteredCategories.length === 0 ? (
+            <p>No dishes match your active filters.</p>
+          ) : (
+            filteredCategories.map((cat) => (
+              <div key={cat.id} style={{ marginBottom: '22px' }}>
+                <h2 style={{ margin: '0 0 10px', fontSize: '1.1rem' }}>{cat.name}</h2>
+                <div style={{ display: 'grid', gap: '10px' }}>
+                  {cat.items.map((item) => (
+                    <article
+                      key={item.id}
+                      style={{
+                        border: '1px solid var(--tf-color-border)',
+                        borderRadius: '12px',
+                        padding: '12px',
+                        opacity: item.isAvailable ? 1 : 0.6,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <strong>{item.name}</strong>
+                          {item.dietary.vegetarian ? <span>● Veg</span> : null}
+                          {item.requiresAgeCheck ? <span style={{ fontWeight: 700 }}>21+</span> : null}
+                          {item.spiceLevel > 0 ? <span>{'🌶'.repeat(Math.min(3, item.spiceLevel))}</span> : null}
+                        </div>
+                        <p style={{ margin: '4px 0', fontSize: '0.86rem', color: 'var(--tf-color-text-muted)' }}>
+                          {item.description}
+                        </p>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                          {formatMinorCurrency(item.basePriceMinor, item.currency)}
+                        </div>
+                      </div>
+                      <Button
+                        variant={item.isAvailable ? 'primary' : 'secondary'}
+                        disabled={!item.isAvailable}
+                        onClick={() => { setActiveItem(item); }}
+                      >
+                        {item.isAvailable ? 'Select' : 'Sold out'}
+                      </Button>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      </main>
+
+      {cart !== null ? (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: 30,
+            backgroundColor: 'var(--tf-color-surface)',
+            borderTop: '1px solid var(--tf-color-border)',
+            padding: '10px 16px',
+          }}
+        >
+          <div style={{ maxWidth: '560px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div>
+              <strong>
+                {totalCartItems} item{totalCartItems === 1 ? '' : 's'}
+              </strong>{' '}
+              · {formatMinorCurrency(cart.pricing.totalMinor, cart.currency)}
+              {cart.orders.length > 0 ? ` · ${cart.orders.length} active order(s)` : ''}
+            </div>
+            <Button variant="primary" onClick={() => { setCartOpen(true); }}>
+              View Cart & Orders
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeItem !== null && menu !== null ? (
+        <ItemDetailSheet
+          item={activeItem}
+          modifierGroups={menu.modifierGroups}
+          currency={venue?.currency ?? 'INR'}
+          locale={locale}
+          onClose={() => { setActiveItem(null); }}
+          onAdd={handleAddToCart}
+        />
+      ) : null}
+
+      {cartOpen && cart !== null ? (
+        <CartAndOrdersDrawer
+          cart={cart}
+          locale={locale}
+          submitError={submitError}
+          onClose={() => { setCartOpen(false); }}
+          onUpdateQty={handleUpdateCartQty}
+          onRemoveItem={handleRemoveCartItem}
+          onSubmitOrder={handleSubmitOrder}
+          onRemoveUnavailableAndRetry={handleRemoveUnavailableAndRetry}
+          onCancelOrder={handleCancelOrder}
+        />
+      ) : null}
+    </div>
+  );
+}

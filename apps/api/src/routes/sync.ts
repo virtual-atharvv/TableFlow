@@ -19,7 +19,7 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
     '/v1/sync',
     {
       config: {
-        auth: { kind: 'staff_or_device', permissions: [Permission.ORDER_VIEW] },
+        auth: { kind: 'staff_or_device_or_guest', permissions: [Permission.ORDER_VIEW] },
       },
       schema: {
         tags: ['realtime'],
@@ -35,7 +35,8 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
     },
     async (request) => {
       const actor = request.actor;
-      if (actor === undefined) {
+      const guest = request.guest;
+      if (actor === undefined && guest === undefined) {
         throw new AppError({
           code: ErrorCode.AUTH_UNAUTHORIZED,
           httpStatus: 401,
@@ -52,7 +53,22 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
         });
       }
 
-      if (
+      if (guest !== undefined) {
+        const guestAllowed =
+          (parsedRoom.kind === 'session' && parsedRoom.sessionId === guest.sessionId) ||
+          (parsedRoom.kind === 'table' && parsedRoom.tableId === guest.tableId) ||
+          (parsedRoom.kind === 'venue_channel' &&
+            parsedRoom.channel === 'menu' &&
+            parsedRoom.venueId === guest.venueId);
+        if (!guestAllowed) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'Guest is not authorized for this room',
+          });
+        }
+      } else if (
+        actor !== undefined &&
         (parsedRoom.kind === 'venue_channel' || parsedRoom.kind === 'station') &&
         actor.venueId !== null &&
         parsedRoom.venueId !== actor.venueId
@@ -64,7 +80,16 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
         });
       }
 
-      const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
+      const tenantId = actor?.tenantId ?? guest?.tenantId;
+      if (tenantId === undefined) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Tenant context required',
+        });
+      }
+
+      const rows = await withTenantDb(pool, tenantId, async (client) => {
         const res = await client.query<{
           id: string;
           seq: string;

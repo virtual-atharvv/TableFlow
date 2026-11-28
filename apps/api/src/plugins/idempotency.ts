@@ -25,11 +25,11 @@ export function registerIdempotencyHooks(app: FastifyInstance, pool: pg.Pool): v
     }
     const rawKey = request.headers['idempotency-key'];
     const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim() : '';
-    if (idempotencyKey.length === 0 || request.actor === undefined) {
+    const tenantId = request.actor?.tenantId ?? request.guest?.tenantId;
+    if (idempotencyKey.length === 0 || tenantId === undefined) {
       return;
     }
 
-    const tenantId = request.actor.tenantId;
     const scope = `${request.method}:${request.routeOptions.url ?? request.url}`;
     const requestHash = sha256Hex(
       JSON.stringify({

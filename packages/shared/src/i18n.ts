@@ -17,6 +17,13 @@ const MESSAGES: Record<SupportedLocale, Record<string, string>> = {
     'order.status.in_progress': 'Cooking',
     'order.status.ready': 'Ready',
     'order.status.completed': 'Served',
+    'guest.cart': 'Table Cart',
+    'guest.addToCart': 'Add to cart',
+    'guest.placeOrder': 'Place order',
+    'guest.cancelOrder': 'Cancel order',
+    'guest.emptyCart': 'Your shared table cart is empty.',
+    'guest.searchPlaceholder': 'Search dishes or ingredients…',
+    'guest.ageCheckNotice': 'This order contains 21+ beverages. Staff will verify ID.',
   },
   hi: {
     'common.loading': 'लोड हो रहा है…',
@@ -31,6 +38,13 @@ const MESSAGES: Record<SupportedLocale, Record<string, string>> = {
     'order.status.in_progress': 'पक रहा है',
     'order.status.ready': 'तैयार है',
     'order.status.completed': 'परोसा गया',
+    'guest.cart': 'टेबल कार्ट',
+    'guest.addToCart': 'कार्ट में जोड़ें',
+    'guest.placeOrder': 'ऑर्डर भेजें',
+    'guest.cancelOrder': 'ऑर्डर रद्द करें',
+    'guest.emptyCart': 'आपका साझा टेबल कार्ट खाली है।',
+    'guest.searchPlaceholder': 'व्यंजन या सामग्री खोजें…',
+    'guest.ageCheckNotice': 'इस ऑर्डर में 21+ पेय शामिल हैं। स्टाफ आईडी जाँच करेगा।',
   },
 };
 

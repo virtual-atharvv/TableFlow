@@ -111,6 +111,8 @@ export const PublicMenuResponseSchema = z.object({
     }),
   ),
 });
+export type PublicMenuItem = z.infer<typeof PublicMenuItemSchema>;
+export type PublicModifierGroup = z.infer<typeof PublicMenuResponseSchema>['modifierGroups'][number];
 
 export const AdminMenuCreateSchema = z.object({
   venueId: UuidSchema,

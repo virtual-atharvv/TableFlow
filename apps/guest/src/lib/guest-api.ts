@@ -1,0 +1,258 @@
+import {
+  type EventEnvelope,
+  type GuestCartStateResponse,
+  type OrderSummary,
+  type PublicMenuItem,
+  type PublicMenuResponse,
+  type PublicModifierGroup,
+  type PublicVenueResponse,
+  type SessionResolveResponse,
+} from '@tableflow/shared';
+
+export type PublicVenue = PublicVenueResponse;
+export type PublicMenu = PublicMenuResponse;
+export type { PublicMenuItem, PublicModifierGroup };
+export type SessionResolveResult = SessionResolveResponse;
+export type GuestCartState = GuestCartStateResponse;
+
+export interface ApiErrorPayload {
+  readonly status: number;
+  readonly code?: string;
+  readonly message: string;
+  readonly details?: {
+    readonly unavailableCartItemIds?: readonly string[];
+    readonly availableCartItemIds?: readonly string[];
+    readonly code?: string;
+    readonly retryAfterSeconds?: number;
+  };
+}
+
+export class GuestApiError extends Error {
+  readonly payload: ApiErrorPayload;
+
+  constructor(payload: ApiErrorPayload) {
+    super(payload.message);
+    this.name = 'GuestApiError';
+    this.payload = payload;
+  }
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof process !== 'undefined' && process.env['NEXT_PUBLIC_API_URL'] !== undefined) {
+    return process.env['NEXT_PUBLIC_API_URL'].replace(/\/+$/, '');
+  }
+  return 'http://localhost:4000';
+}
+
+function tokenStorageKey(venueSlug: string, tableCode: string): string {
+  return `tf_guest_token_${venueSlug}_${tableCode}`;
+}
+
+export function loadStoredGuestToken(venueSlug: string, tableCode: string): string | null {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+    return null;
+  }
+  return window.localStorage.getItem(tokenStorageKey(venueSlug, tableCode));
+}
+
+export function saveStoredGuestToken(venueSlug: string, tableCode: string, token: string): void {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+    return;
+  }
+  window.localStorage.setItem(tokenStorageKey(venueSlug, tableCode), token);
+}
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { token?: string | null } = {},
+): Promise<T> {
+  const { token, headers: rawHeaders, ...rest } = options;
+  const headers = new Headers(rawHeaders);
+  if (rest.body !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  if (token !== undefined && token !== null && token.length > 0) {
+    headers.set('authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...rest,
+    headers,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    let parsed: { detail?: string; message?: string; code?: string; details?: Record<string, unknown> } = {};
+    try {
+      parsed = (await res.json()) as typeof parsed;
+    } catch {
+      parsed = {};
+    }
+    throw new GuestApiError({
+      status: res.status,
+      ...(parsed.code !== undefined ? { code: parsed.code } : {}),
+      message: parsed.detail ?? parsed.message ?? `Request failed (${res.status})`,
+      ...(parsed.details !== undefined
+        ? { details: parsed.details as NonNullable<ApiErrorPayload['details']> }
+        : {}),
+    });
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return (await res.json()) as T;
+}
+
+export async function fetchPublicVenue(venueSlug: string): Promise<PublicVenue> {
+  return apiFetch<PublicVenue>(`/v1/public/venues/${encodeURIComponent(venueSlug)}`);
+}
+
+export async function fetchPublicMenu(
+  venueSlug: string,
+  lang: string,
+): Promise<PublicMenu> {
+  return apiFetch<PublicMenu>(
+    `/v1/public/venues/${encodeURIComponent(venueSlug)}/menu?lang=${encodeURIComponent(lang)}`,
+  );
+}
+
+export async function resolveTableSession(input: {
+  venueSlug: string;
+  tableCode: string;
+  k: string;
+  displayName?: string;
+  joinCode?: string;
+}): Promise<SessionResolveResult> {
+  return apiFetch<SessionResolveResult>('/v1/guest/sessions/resolve', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifySessionStaffCode(
+  sessionId: string,
+  code: string,
+  displayName?: string,
+): Promise<SessionResolveResult> {
+  return apiFetch<SessionResolveResult>(`/v1/guest/sessions/${encodeURIComponent(sessionId)}/code`, {
+    method: 'POST',
+    body: JSON.stringify({ code, ...(displayName !== undefined ? { displayName } : {}) }),
+  });
+}
+
+export async function createHostJoinRequest(
+  sessionId: string,
+  displayName: string,
+): Promise<{ requestId: string; status: 'pending' }> {
+  return apiFetch(`/v1/guest/sessions/${encodeURIComponent(sessionId)}/join-requests`, {
+    method: 'POST',
+    body: JSON.stringify({ displayName }),
+  });
+}
+
+export interface GuestSessionSnapshot {
+  readonly session: {
+    readonly id: string;
+    readonly code: string;
+    readonly status: string;
+    readonly locale: string;
+    readonly version: number;
+  };
+  readonly table: { readonly id: string; readonly code: string; readonly label: string } | null;
+  readonly currentParticipantId: string;
+  readonly participants: ReadonlyArray<{
+    readonly id: string;
+    readonly display_name: string;
+    readonly is_host: boolean;
+    readonly excluded_allergens: readonly string[];
+  }>;
+}
+
+export async function fetchGuestSessionSnapshot(token: string): Promise<GuestSessionSnapshot> {
+  return apiFetch<GuestSessionSnapshot>('/v1/guest/session', { token });
+}
+
+export async function updateGuestParticipant(
+  token: string,
+  patch: {
+    displayName?: string;
+    locale?: string;
+    excludedAllergens?: readonly string[];
+  },
+): Promise<{ updated: true }> {
+  return apiFetch('/v1/guest/participant', {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function fetchGuestCartState(token: string): Promise<GuestCartState> {
+  return apiFetch<GuestCartState>('/v1/guest/cart', { token });
+}
+
+export async function upsertGuestCartItem(
+  token: string,
+  input: {
+    cartItemId?: string;
+    itemId: string;
+    variantId?: string | null;
+    modifierIds?: readonly string[];
+    qty: number;
+    notes?: string | null;
+  },
+  idempotencyKey?: string,
+): Promise<{ cartId: string; cartItemId: string; version: number }> {
+  return apiFetch('/v1/guest/cart/items', {
+    method: 'PUT',
+    token,
+    ...(idempotencyKey !== undefined ? { headers: { 'idempotency-key': idempotencyKey } } : {}),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function removeGuestCartItem(
+  token: string,
+  cartItemId: string,
+): Promise<{ removed: true; version: number }> {
+  return apiFetch(`/v1/guest/cart/items/${encodeURIComponent(cartItemId)}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export async function submitGuestOrder(
+  token: string,
+  input: { ageConfirmed: boolean; expectedCartVersion?: number },
+  idempotencyKey: string,
+): Promise<OrderSummary> {
+  return apiFetch<OrderSummary>('/v1/guest/orders', {
+    method: 'POST',
+    token,
+    headers: { 'idempotency-key': idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelGuestOrder(
+  token: string,
+  orderId: string,
+): Promise<{ id: string; status: string }> {
+  return apiFetch(`/v1/guest/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function syncGuestRoomEvents(
+  token: string,
+  room: string,
+  sinceSeq: number,
+): Promise<{ room: string; events: readonly EventEnvelope[] }> {
+  return apiFetch(
+    `/v1/sync?room=${encodeURIComponent(room)}&sinceSeq=${encodeURIComponent(String(sinceSeq))}`,
+    { token },
+  );
+}

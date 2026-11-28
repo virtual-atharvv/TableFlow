@@ -22,7 +22,11 @@ export type AuthPolicy =
   | { readonly kind: 'guest' }
   | { readonly kind: 'staff'; readonly permissions?: readonly Permission[] | undefined }
   | { readonly kind: 'device'; readonly permissions?: readonly Permission[] | undefined }
-  | { readonly kind: 'staff_or_device'; readonly permissions?: readonly Permission[] | undefined };
+  | { readonly kind: 'staff_or_device'; readonly permissions?: readonly Permission[] | undefined }
+  | {
+      readonly kind: 'staff_or_device_or_guest';
+      readonly permissions?: readonly Permission[] | undefined;
+    };
 
 export type AuthenticatedActor = StaffActor | DeviceActor;
 
@@ -201,6 +205,27 @@ export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): v
         });
       }
       actor = await resolveDeviceActor(deps.pool, deviceHeader);
+    } else if (policy.kind === 'staff_or_device_or_guest') {
+      const cookieToken = request.cookies[guestCookieName(deps.isProd)];
+      if (deviceHeader !== undefined) {
+        actor = await resolveDeviceActor(deps.pool, deviceHeader);
+      } else if (cookieToken !== undefined && cookieToken.length > 0) {
+        request.guest = await verifyGuestToken(cookieToken, deps.guestSessionSecret);
+        return;
+      } else if (bearer !== null) {
+        try {
+          actor = await verifyAccessToken(bearer, deps.jwtAccessSecret);
+        } catch {
+          request.guest = await verifyGuestToken(bearer, deps.guestSessionSecret);
+          return;
+        }
+      } else {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Authentication required',
+        });
+      }
     } else {
       if (bearer !== null) {
         actor = await verifyAccessToken(bearer, deps.jwtAccessSecret);
