@@ -1,0 +1,663 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type pg from 'pg';
+import { z } from 'zod';
+import {
+  AdminAvailabilityPatchSchema,
+  AdminCategoryCreateSchema,
+  AdminItemCreateSchema,
+  AdminItemPatchSchema,
+  AdminMediaUploadIntentSchema,
+  AdminMenuCreateSchema,
+  AppError,
+  ErrorCode,
+  Permission,
+  UuidSchema,
+  uuidv7,
+} from '@tableflow/shared';
+import { withSystemDb, withTenantDb } from '@tableflow/db';
+
+const VenueQuerySchema = z.object({
+  venueId: UuidSchema.optional(),
+});
+
+function escapeCsvField(val: string | number | boolean | null): string {
+  const s = val === null ? '' : String(val);
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replaceAll('"', '""')}"`;
+  }
+  return s;
+}
+
+export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool): void {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  typed.get(
+    '/v1/admin/allergens',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'List EU-14 reference allergens',
+        response: {
+          200: z.object({
+            items: z.array(z.object({ code: z.string(), icon: z.string() })),
+          }),
+        },
+      },
+    },
+    async () => {
+      const rows = await withSystemDb(pool, async (client) => {
+        const res = await client.query<{ code: string; icon: string }>(
+          `SELECT code, icon FROM allergens ORDER BY code ASC`,
+        );
+        return res.rows;
+      });
+      return { items: rows };
+    },
+  );
+
+  typed.get(
+    '/v1/admin/menus',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'List venue menus, categories, items, stations, and tax classes for admin',
+        querystring: VenueQuerySchema,
+        response: {
+          200: z.object({
+            venueId: UuidSchema,
+            menus: z.array(z.record(z.unknown())),
+            categories: z.array(z.record(z.unknown())),
+            items: z.array(z.record(z.unknown())),
+            stations: z.array(z.record(z.unknown())),
+            taxClasses: z.array(z.record(z.unknown())),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Unauthorized',
+        });
+      }
+
+      return withTenantDb(pool, actor.tenantId, async (client) => {
+        let targetVenueId = request.query.venueId ?? actor.venueId;
+        if (targetVenueId === null) {
+          const vRes = await client.query<{ id: string }>(
+            `SELECT id FROM venues ORDER BY created_at ASC LIMIT 1`,
+          );
+          targetVenueId = vRes.rows[0]?.id ?? null;
+        }
+        if (targetVenueId === null) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'No venue found for tenant',
+          });
+        }
+
+        const [menus, cats, items, stations, taxClasses] = await Promise.all([
+          client.query(
+            `SELECT id, name, schedule, active, sort FROM menus WHERE venue_id = $1 AND deleted_at IS NULL ORDER BY sort ASC`,
+            [targetVenueId],
+          ),
+          client.query(
+            `SELECT mc.id, mc.menu_id, mc.name, mc.icon, mc.sort, mc.visible
+             FROM menu_categories mc
+             JOIN menus m ON m.id = mc.menu_id
+             WHERE m.venue_id = $1 AND mc.deleted_at IS NULL
+             ORDER BY mc.sort ASC`,
+            [targetVenueId],
+          ),
+          client.query(
+            `SELECT mi.id, mi.category_id, mi.sku, mi.base_price_minor::int AS base_price_minor,
+                    mi.currency, mi.spice_level, mi.is_vegetarian, mi.is_vegan, mi.is_halal,
+                    mi.is_gluten_free, mi.requires_age_check, mi.is_available, mi.station_id,
+                    mi.prep_time_s,
+                    COALESCE(
+                      (SELECT json_agg(json_build_object('locale', it.locale, 'name', it.name, 'description', it.description))
+                       FROM item_translations it WHERE it.item_id = mi.id),
+                      '[]'::json
+                    ) AS translations,
+                    COALESCE(
+                      (SELECT json_agg(json_build_object('allergenCode', ia.allergen_code, 'level', ia.level))
+                       FROM item_allergens ia WHERE ia.item_id = mi.id),
+                      '[]'::json
+                    ) AS allergens
+             FROM menu_items mi
+             WHERE mi.venue_id = $1 AND mi.deleted_at IS NULL
+             ORDER BY mi.sort ASC, mi.created_at ASC`,
+            [targetVenueId],
+          ),
+          client.query(
+            `SELECT id, name, color, sort FROM stations WHERE venue_id = $1 ORDER BY sort ASC`,
+            [targetVenueId],
+          ),
+          client.query(
+            `SELECT id, name, rate_bps FROM tax_classes WHERE venue_id = $1 ORDER BY name ASC`,
+            [targetVenueId],
+          ),
+        ]);
+
+        return {
+          venueId: targetVenueId,
+          menus: menus.rows,
+          categories: cats.rows,
+          items: items.rows,
+          stations: stations.rows,
+          taxClasses: taxClasses.rows,
+        };
+      });
+    },
+  );
+
+  typed.post(
+    '/v1/admin/menus',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Create a menu',
+        body: AdminMenuCreateSchema,
+        response: { 201: z.object({ id: UuidSchema }) },
+      },
+    },
+    async (request, reply) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      const id = uuidv7();
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        await client.query(
+          `INSERT INTO menus (id, tenant_id, venue_id, name, schedule, active, sort)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+          [
+            id,
+            actor.tenantId,
+            request.body.venueId,
+            request.body.name,
+            JSON.stringify(request.body.schedule),
+            request.body.active,
+            request.body.sort,
+          ],
+        );
+      });
+      return reply.code(201).send({ id });
+    },
+  );
+
+  typed.post(
+    '/v1/admin/menus/:id/publish',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Publish menu changes and emit menu.published outbox event',
+        params: z.object({ id: UuidSchema }),
+        response: { 200: z.object({ published: z.literal(true), outboxEventId: UuidSchema }) },
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+
+      const outboxEventId = uuidv7();
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ venue_id: string }>(
+          `UPDATE menus SET updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING venue_id`,
+          [request.params.id],
+        );
+        const menu = res.rows[0];
+        if (menu === undefined) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Menu not found',
+          });
+        }
+
+        await client.query(
+          `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload)
+           VALUES ($1, $2, $3, $4, 'menu.published', $5::jsonb)`,
+          [
+            outboxEventId,
+            actor.tenantId,
+            menu.venue_id,
+            `venue:${menu.venue_id}:menu`,
+            JSON.stringify({ menuId: request.params.id, publishedAt: new Date().toISOString() }),
+          ],
+        );
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, ip)
+           VALUES ($1, $2, $3, 'staff', 'menu.publish', 'menu', $4, $5)`,
+          [uuidv7(), actor.tenantId, actor.userId, request.params.id, request.ip],
+        );
+      });
+
+      return { published: true as const, outboxEventId };
+    },
+  );
+
+  typed.post(
+    '/v1/admin/categories',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Create a menu category',
+        body: AdminCategoryCreateSchema,
+        response: { 201: z.object({ id: UuidSchema }) },
+      },
+    },
+    async (request, reply) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      const id = uuidv7();
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        await client.query(
+          `INSERT INTO menu_categories (id, tenant_id, menu_id, parent_id, name, icon, sort, visible)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            id,
+            actor.tenantId,
+            request.body.menuId,
+            request.body.parentId ?? null,
+            request.body.name,
+            request.body.icon ?? null,
+            request.body.sort,
+            request.body.visible,
+          ],
+        );
+      });
+      return reply.code(201).send({ id });
+    },
+  );
+
+  typed.post(
+    '/v1/admin/items',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Create a menu item with translations and allergens',
+        body: AdminItemCreateSchema,
+        response: { 201: z.object({ id: UuidSchema }) },
+      },
+    },
+    async (request, reply) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      const id = uuidv7();
+      const body = request.body;
+
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        await client.query(
+          `INSERT INTO menu_items (
+             id, tenant_id, venue_id, category_id, sku, base_price_minor, currency,
+             tax_class_id, station_id, prep_time_s, spice_level, calories,
+             is_vegetarian, is_vegan, is_halal, is_kosher, is_gluten_free,
+             requires_age_check, is_available, badges
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+          [
+            id,
+            actor.tenantId,
+            body.venueId,
+            body.categoryId,
+            body.sku ?? null,
+            body.basePriceMinor,
+            body.currency,
+            body.taxClassId ?? null,
+            body.stationId ?? null,
+            body.prepTimeS,
+            body.spiceLevel,
+            body.calories ?? null,
+            body.isVegetarian,
+            body.isVegan,
+            body.isHalal,
+            body.isKosher,
+            body.isGlutenFree,
+            body.requiresAgeCheck,
+            body.isAvailable,
+            body.badges,
+          ],
+        );
+
+        for (const tr of body.translations) {
+          await client.query(
+            `INSERT INTO item_translations (id, tenant_id, item_id, locale, name, description)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [uuidv7(), actor.tenantId, id, tr.locale, tr.name, tr.description],
+          );
+        }
+
+        for (const al of body.allergens) {
+          await client.query(
+            `INSERT INTO item_allergens (id, tenant_id, item_id, allergen_code, level)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [uuidv7(), actor.tenantId, id, al.allergenCode, al.level],
+          );
+        }
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'item.create', 'menu_item', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            id,
+            JSON.stringify({ basePriceMinor: body.basePriceMinor, translations: body.translations }),
+            request.ip,
+          ],
+        );
+      });
+
+      return reply.code(201).send({ id });
+    },
+  );
+
+  typed.patch(
+    '/v1/admin/items/:id',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Update a menu item',
+        params: z.object({ id: UuidSchema }),
+        body: AdminItemPatchSchema,
+        response: { 200: z.object({ updated: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      const b = request.body;
+
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ id: string }>(
+          `UPDATE menu_items SET
+             category_id = COALESCE($2, category_id),
+             base_price_minor = COALESCE($3, base_price_minor),
+             spice_level = COALESCE($4, spice_level),
+             is_vegetarian = COALESCE($5, is_vegetarian),
+             is_vegan = COALESCE($6, is_vegan),
+             is_halal = COALESCE($7, is_halal),
+             is_gluten_free = COALESCE($8, is_gluten_free),
+             is_available = COALESCE($9, is_available),
+             updated_at = NOW()
+           WHERE id = $1 AND deleted_at IS NULL
+           RETURNING id`,
+          [
+            request.params.id,
+            b.categoryId ?? null,
+            b.basePriceMinor ?? null,
+            b.spiceLevel ?? null,
+            b.isVegetarian ?? null,
+            b.isVegan ?? null,
+            b.isHalal ?? null,
+            b.isGlutenFree ?? null,
+            b.isAvailable ?? null,
+          ],
+        );
+        if (res.rows.length === 0) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Menu item not found',
+          });
+        }
+
+        if (b.translations !== undefined) {
+          for (const tr of b.translations) {
+            await client.query(
+              `INSERT INTO item_translations (id, tenant_id, item_id, locale, name, description)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (item_id, locale) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = NOW()`,
+              [uuidv7(), actor.tenantId, request.params.id, tr.locale, tr.name, tr.description],
+            );
+          }
+        }
+      });
+
+      return { updated: true as const };
+    },
+  );
+
+  typed.delete(
+    '/v1/admin/items/:id',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Soft-delete a menu item',
+        params: z.object({ id: UuidSchema }),
+        response: { 200: z.object({ deleted: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query(
+          `UPDATE menu_items SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+          [request.params.id],
+        );
+        if (res.rowCount === 0) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Menu item not found',
+          });
+        }
+      });
+      return { deleted: true as const };
+    },
+  );
+
+  typed.patch(
+    '/v1/admin/items/:id/availability',
+    {
+      config: { auth: { kind: 'staff_or_device', permissions: [Permission.ITEM_86] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Instant 86 toggle for menu item availability (writes outbox event)',
+        params: z.object({ id: UuidSchema }),
+        body: AdminAvailabilityPatchSchema,
+        response: {
+          200: z.object({
+            itemId: UuidSchema,
+            isAvailable: z.boolean(),
+            outboxEventId: UuidSchema,
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = request.actor;
+      if (actor === undefined) {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+
+      const outboxEventId = uuidv7();
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ venue_id: string }>(
+          `UPDATE menu_items
+           SET is_available = $2, updated_at = NOW()
+           WHERE id = $1 AND deleted_at IS NULL
+           RETURNING venue_id`,
+          [request.params.id, request.body.isAvailable],
+        );
+        const item = res.rows[0];
+        if (item === undefined) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Menu item not found',
+          });
+        }
+
+        await client.query(
+          `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload)
+           VALUES ($1, $2, $3, $4, 'menu.availability_changed', $5::jsonb)`,
+          [
+            outboxEventId,
+            actor.tenantId,
+            item.venue_id,
+            `venue:${item.venue_id}:menu`,
+            JSON.stringify({ itemId: request.params.id, isAvailable: request.body.isAvailable }),
+          ],
+        );
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, $4, 'item.86_toggle', 'menu_item', $5, $6::jsonb, $7)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.kind === 'staff' ? actor.userId : actor.deviceId,
+            actor.kind,
+            request.params.id,
+            JSON.stringify({ isAvailable: request.body.isAvailable }),
+            request.ip,
+          ],
+        );
+      });
+
+      return {
+        itemId: request.params.id,
+        isAvailable: request.body.isAvailable,
+        outboxEventId,
+      };
+    },
+  );
+
+  typed.post(
+    '/v1/admin/media/upload-intent',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Create media metadata & presigned upload target (max 8 MB)',
+        body: AdminMediaUploadIntentSchema,
+        response: {
+          201: z.object({
+            mediaId: UuidSchema,
+            storageKey: z.string(),
+            maxBytes: z.number().int(),
+          }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const actor = request.actor;
+      if (actor === undefined || actor.kind !== 'staff') {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+      const mediaId = uuidv7();
+      const safeName = request.body.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storageKey = `uploads/${actor.tenantId}/${mediaId}-${safeName}`;
+
+      await withTenantDb(pool, actor.tenantId, async (client) => {
+        await client.query(
+          `INSERT INTO media (id, tenant_id, storage_key, mime, w, h)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            mediaId,
+            actor.tenantId,
+            storageKey,
+            request.body.mime,
+            request.body.width ?? null,
+            request.body.height ?? null,
+          ],
+        );
+      });
+
+      return reply.code(201).send({
+        mediaId,
+        storageKey,
+        maxBytes: 8 * 1024 * 1024,
+      });
+    },
+  );
+
+  typed.get(
+    '/v1/admin/catalog/export',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Export menu items as CSV',
+        querystring: VenueQuerySchema,
+      },
+    },
+    async (request, reply) => {
+      const actor = request.actor;
+      if (actor === undefined) {
+        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+      }
+
+      const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
+        let targetVenueId = request.query.venueId ?? actor.venueId;
+        if (targetVenueId === null) {
+          const vRes = await client.query<{ id: string }>(
+            `SELECT id FROM venues ORDER BY created_at ASC LIMIT 1`,
+          );
+          targetVenueId = vRes.rows[0]?.id ?? null;
+        }
+        if (targetVenueId === null) {
+          return [];
+        }
+        const res = await client.query<{
+          sku: string | null;
+          name: string;
+          base_price_minor: string;
+          currency: string;
+          is_vegetarian: boolean;
+          is_available: boolean;
+        }>(
+          `SELECT mi.sku, COALESCE(it.name, 'Unnamed') AS name, mi.base_price_minor::text,
+                  mi.currency, mi.is_vegetarian, mi.is_available
+           FROM menu_items mi
+           LEFT JOIN item_translations it ON it.item_id = mi.id AND it.locale = 'en'
+           WHERE mi.venue_id = $1 AND mi.deleted_at IS NULL
+           ORDER BY mi.sort ASC`,
+          [targetVenueId],
+        );
+        return res.rows;
+      });
+
+      const header = 'sku,name,base_price_minor,currency,is_vegetarian,is_available';
+      const lines = rows.map((r) =>
+        [
+          escapeCsvField(r.sku),
+          escapeCsvField(r.name),
+          escapeCsvField(r.base_price_minor),
+          escapeCsvField(r.currency.trim()),
+          escapeCsvField(r.is_vegetarian),
+          escapeCsvField(r.is_available),
+        ].join(','),
+      );
+      return reply
+        .header('content-type', 'text/csv; charset=utf-8')
+        .send([header, ...lines].join('\n'));
+    },
+  );
+}

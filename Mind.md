@@ -1,9 +1,9 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-28T17:20:00+05:30 · Agent/session: Antigravity-01 · Commit: P0 complete (committing next)_
+_Last updated: 2026-11-28T17:26:00+05:30 · Agent/session: Antigravity-01 · Commit: P1 complete (committing next)_
 
 ## 0. TL;DR (3 lines max)
-**Phase P0 (Foundation)** is complete and green (`pnpm build`, `typecheck`, `lint`, unit + property tests, real Postgres 17 RLS + Auth/RBAC/Outbox/Socket.IO integration tests, and live `/readyz` check).
-Next up: **Phase P1 — Catalog & Admin basics** (pure schedule evaluation, catalog Zod schemas, public menu ETag endpoint, admin menu CRUD + 86 outbox events, Admin Menu Manager UI, and full §21 Spice & Co. 45-item seed).
+**Phase P0 (Foundation)** and **Phase P1 (Catalog, Schedules, Admin Menu Manager, Demo Seed §21)** are complete and green (`pnpm build`, `typecheck`, `lint`, `99.73%` shared cov, `90.41%` API cov, real PG17 tests).
+Next up: **Phase P2 — Floor, Tables, QR, Sessions** (QR HMAC signing/verification & rotation, floors/tables/sections CRUD + floor editor, `sessions/resolve` with all join modes & 20-scan concurrency safety, guest session cookie/JWT, printable QR sheets).
 Environment note: Docker and Redis server are absent on this host; `scripts/with-local-pg.sh` runs real local PostgreSQL 17.12 and `ALLOW_DEGRADED_REDIS=true` enables Redis-degraded fallback in dev.
 
 ---
@@ -21,8 +21,8 @@ flowchart LR
   end
 
   subgraph CoreCatalog["Phase P1-P2: Catalog & Sessions"]
-    P1["P1: Catalog, Schedules,\nAdmin Menu, Demo Seed (NEXT ▶)"]
-    P2["P2: Floors, Tables, QR Keys,\nSessions & Join Modes"]
+    P1["P1: Catalog, Schedules,\nAdmin Menu, Demo Seed ✅"]
+    P2["P2: Floors, Tables, QR Keys,\nSessions & Join Modes (NEXT ▶)"]
   end
 
   subgraph OrderingFlow["Phase P3-P5: Guest → Staff → Kitchen"]
@@ -50,8 +50,8 @@ flowchart LR
   style P0C fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P0D fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
   style P0E fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
-  style P1 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
-  style P2 fill:#e5e7eb,color:#374151,stroke:#9ca3af
+  style P1 fill:#16a34a,color:#fff,stroke:#14532d,stroke-width:2px
+  style P2 fill:#f59e0b,color:#111,stroke:#b45309,stroke-width:2px
   style P3 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P4 fill:#e5e7eb,color:#374151,stroke:#9ca3af
   style P5 fill:#e5e7eb,color:#374151,stroke:#9ca3af
@@ -65,12 +65,12 @@ flowchart LR
 
 ### Overall Progress Snapshot
 ```text
-Overall Completion: [██░░░░░░░░░░░░░░░░░░]  ~10% (P0 Foundation DONE · Starting P1)
+Overall Completion: [████░░░░░░░░░░░░░░░░]  ~18% (P0 & P1 DONE · Starting P2)
 
 Phases:
   [✓] P0  Foundation (Monorepo, Config, Shared, DB+RLS, API+Auth+WS+Outbox, CI)
-  [▶] P1  Catalog & Admin basics + Demo seed (§21)
-  [ ] P2  Floor, Tables, QR, Sessions
+  [✓] P1  Catalog & Admin basics + Demo seed (§21)
+  [▶] P2  Floor, Tables, QR, Sessions
   [ ] P3  Guest menu, cart, ordering
   [ ] P4  Staff orders & table ops
   [ ] P5  Kitchen Display System (KDS)
@@ -82,31 +82,31 @@ Phases:
   [ ] P11 Launch readiness
 
 Modules & Apps Status:
-  [✓] packages/config     [✓] packages/shared (99.8% cov) [✓] packages/db (RLS verified)
-  [✓] apps/api (89.4%)    [✓] apps/worker (scaffold)      [✓] apps/guest (PWA shell)
-  [✓] apps/console (shell)[✓] packages/ui (tokens+axe)    [✓] packages/payments (iface+mock)
+  [✓] packages/config     [✓] packages/shared (99.7% cov) [✓] packages/db (RLS + §21 seed)
+  [✓] apps/api (90.4%)    [✓] apps/worker (scaffold)      [✓] apps/guest (PWA shell)
+  [▓] apps/console (+Admin)[✓] packages/ui (tokens+axe)   [✓] packages/payments (iface+mock)
   [✓] packages/email      [✓] packages/games
 
 Features (F1–F12):
-  F1 QR/Sessions [░]  F2 Menu [░]      F3 Cart/Order [░]  F4 Staff Ops [░]
+  F1 QR/Sessions [░]  F2 Menu [▓]      F3 Cart/Order [░]  F4 Staff Ops [░]
   F5 KDS [░]          F6 Engage [░]    F7 Floor/Help [░]  F8 Billing/Pay [░]
-  F9 Receipts/Rev [░] F10 Console [▓]  F11 Admin [░]      F12 Notify [░]
+  F9 Receipts/Rev [░] F10 Console [▓]  F11 Admin [▓]      F12 Notify [░]
 ```
 
 ---
 
 ## 1. CURRENT STATE
-- Current phase: `P0 — Foundation` · Status: `done` (Transitioning to `P1 — Catalog & Admin basics`)
-- Last green build: local working tree (about to commit P0) · Test counts: unit `38` · integration `10` (4 DB RLS + 6 API Auth/Outbox/WS) · e2e `0`
-- Running locally with: `./scripts/with-local-pg.sh ./node_modules/.bin/pnpm dev` (or `pnpm dev` with Docker Postgres/Redis; ports: guest `3000`, console `5173`, api `4000`)
+- Current phase: `P1 — Catalog & Admin basics` · Status: `done` (Transitioning to `P2 — Floor, Tables, QR, Sessions`)
+- Last green build: local working tree (committing P1 next) · Test counts: unit `43` · integration `12` (4 DB RLS + 8 API Auth/Outbox/Catalog) · e2e `0`
+- Running locally with: `./scripts/with-local-pg.sh ./node_modules/.bin/pnpm dev` (ports: guest `3000`, console `5173`, api `4000`)
 
 ---
 
 ## 2. PHASE LEDGER
 | Phase | Status | Exit criteria met? | Evidence (test/report path) |
 |---|---|---|---|
-| P0 — Foundation | done | yes | `packages/shared` (25 tests, 99.83% lines / 97.67% branches), `packages/db` (1 unit + 4 real PG17 RLS tests), `apps/api` (5 unit + 6 real PG17 integration tests, 89.39% lines, `/readyz` verified, `docs/api/openapi.json` generated), `ui`/`console`/`guest`/`worker`/`payments`/`email`/`games` unit + build + lint green |
-| P1 — Catalog & Admin basics | not-started | no | — |
+| P0 — Foundation | done | yes | Commit `919f32c`: build/typecheck/lint/tests green, PG17 RLS across 45+ tables, Auth/RBAC/Outbox/WS integration green, `/readyz` verified |
+| P1 — Catalog & Admin basics | done | yes | `packages/shared/src/__tests__/catalog.test.ts` (DST/overnight schedules, allergen matrix, i18n fallback; 99.73% cov), `packages/db/src/seed.ts` (45 dishes, 18 tables, 6 stations, 2 deals), `apps/api/src/__tests__/catalog.integration.test.ts` (< 120 KB gz, ETag 304, 86 outbox->WS), `apps/console/src/App.test.tsx` (Admin Menu Manager + axe) |
 | P2 — Floor, Tables, QR, Sessions | not-started | no | — |
 | P3 — Guest menu, cart, ordering | not-started | no | — |
 | P4 — Staff orders & table ops | not-started | no | — |
@@ -121,16 +121,16 @@ Features (F1–F12):
 ---
 
 ## 3. NEXT ACTION
-Implement Phase P1:
-1. Add pure schedule evaluation (with venue timezone & DST handling), catalog Zod DTOs, and translation fallback in `packages/shared/src/catalog.ts` + exhaustive unit tests.
-2. Expand `packages/db/src/seed.ts` with the complete §21 Spice & Co. dataset (2 floors, 18 tables, 3 sections, 6 stations, 2 menus, 45 items with translations/allergens/variants/modifiers/deals, all dev staff roles, 4 rewards, Wi-Fi config).
-3. Add public menu endpoint (`GET /v1/public/venues/:slug`, `GET /v1/public/venues/:slug/menu` with ETag/cache + search/filter) and admin catalog CRUD + instant 86 toggle (`menu.availability_changed` outbox event) + publish (`menu.published`) in `apps/api`.
-4. Add Admin Menu Manager UI in `apps/console` and verify all P1 exit criteria (`< 120 KB` gzipped menu payload, schedule DST tests, 86 outbox event test).
+Implement Phase P2 — Floor, Tables, QR, Sessions:
+1. Add QR HMAC-SHA256 signing/verification helpers (`sig = base64url(HMAC_SHA256(secret, venueId|tableId|keyVersion))` truncated to 16 bytes) and guest session token/cookie schemas in `packages/shared` + `apps/api`.
+2. Add admin floor/section/table CRUD + QR key rotation + SVG/PDF QR sheet generation endpoints in `apps/api/src/routes/admin-floor.ts`.
+3. Add guest session endpoints (`POST /v1/guest/sessions/resolve`, join-requests/approve/code, `GET /v1/guest/session`, `PATCH /v1/guest/participant`) enforcing `session_join_mode` (`open`/`host_approval`/`staff_code`), `table_sessions` partial unique concurrency handling, guest WS JWT, and room authorization (`session:{id}`, `table:{id}`, `venue:{id}:menu`).
+4. Add interactive Floor Editor & QR Manager UI in `apps/console` and run concurrency tests (20 parallel QR scans -> 1 active session) + tamper tests (403).
 
 ---
 
 ## 4. IN-FLIGHT / UNCOMMITTED
-- Clean Phase P0 workspace ready to commit as baseline on `main`.
+- Phase P1 verified and ready to commit on `main`.
 
 ---
 
@@ -143,6 +143,7 @@ Implement Phase P1:
 | D4 | 2026-11-28 | Support graceful Redis fallback (`ALLOW_DEGRADED_REDIS`) in `apps/api` and `apps/worker` | §14 requires REST to keep working if Redis is down, and this host lacks `redis-server`/Docker | Crashing boot when Redis is absent |
 | D5 | 2026-11-28 | Commit refresh-token reuse family revocation before throwing `AppError` outside `withSystemDb` | Throwing inside `withSystemDb` triggers `ROLLBACK`, which would undo family revocation on reuse detection | Throwing inside transaction callback |
 | D6 | 2026-11-28 | Add `scripts/with-local-pg.sh` helper using PostgreSQL 17.12 binaries in `.pgdata` (port 55432) | Host sandbox isolates loopback per command and lacks Docker; wrapper enables real PG17 integration testing inside sandbox | Mocking Postgres (forbidden by §1.7) |
+| D7 | 2026-11-28 | Implement schedule window evaluation with `Intl.DateTimeFormat` (`formatToParts`) in `packages/shared/src/catalog.ts` | Zero extra dependencies, handles arbitrary IANA timezones, midnight-spanning windows, and DST transitions accurately | Moment/Luxon bundle bloat |
 
 ---
 
@@ -174,18 +175,16 @@ Implement Phase P1:
 
 ## 10. API / EVENT / SCHEMA CHANGELOG
 - `2026-11-28`: P0 baseline schema (`0001_init`), RLS across all 45+ `tenant_id` tables, append-only triggers on `order_events`/`loyalty_ledger`/`audit_logs`, Auth/PIN/TOTP/Devices/Audit/Sync/Ops REST API (`docs/api/openapi.json`), Socket.IO gateway + outbox publisher.
+- `2026-11-28`: P1 added `GET /v1/public/venues/:slug`, `GET /v1/public/venues/:slug/menu` (ETag/304, schedule eval, i18n fallback, filters), `/v1/admin/menus|categories|items|allergens|media|catalog/export`, `PATCH /v1/admin/items/:id/availability` (86 outbox event), Admin Menu Manager UI, and full 45-item §21 Spice & Co. seed.
 
 ---
 
 ## 11. TEST & PERF EVIDENCE
-- **@tableflow/shared**: 6 test files, 25 unit + property tests (`fast-check` 2000 runs) — **99.83%** lines/stmts, **97.67%** branches, **100%** functions.
+- **@tableflow/shared**: 7 test files, 30 unit + property tests — **99.73%** lines/stmts, **96.16%** branches, **100%** functions.
 - **@tableflow/db**: 2 test files, 5 tests (1 unit + 4 real PG17 RLS/trigger/index integration tests).
-- **@tableflow/api**: 2 test files, 11 tests (5 unit + 6 real PG17 integration tests) — **89.39%** lines/stmts, **76.94%** branches, **96.42%** functions.
-- **@tableflow/ui**: 1 test file, 2 tests (JSDOM + `axe-core` structural a11y clean).
-- **@tableflow/console**: 1 test file, 2 tests (RBAC nav + `axe-core` clean; Vite prod bundle 83.33 kB gzip).
-- **@tableflow/guest**: 1 test file, 1 test (`axe-core` clean; Next.js 15 prod build First Load JS 105 kB).
-- **@tableflow/payments**, **@tableflow/email**, **@tableflow/games**, **@tableflow/worker**: 1 test file each, all passing.
-- **Live smoke check**: `GET /healthz` 200 `ok`, `GET /readyz` 200 `{ postgres: "up", redis: "degraded" }`.
+- **@tableflow/api**: 3 test files, 13 tests (5 unit + 8 real PG17 integration tests) — **90.41%** lines/stmts, **76.39%** branches, **96.61%** functions. Public 45-item Spice & Co. menu payload verified `< 120 KB` gzipped.
+- **@tableflow/console**: 1 test file, 3 tests (RBAC nav + Admin Menu Manager 86/preview/create + `axe-core` clean; Vite prod bundle 86.34 kB gzip).
+- **@tableflow/ui**, **@tableflow/guest**, **@tableflow/payments**, **@tableflow/email**, **@tableflow/games**, **@tableflow/worker**: all passing.
 
 ---
 

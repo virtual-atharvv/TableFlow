@@ -29,9 +29,11 @@ import { registerIdempotencyHooks } from './plugins/idempotency.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
 import { OutboxPublisher } from './realtime/outbox-publisher.js';
 import { registerAdminAuditRoutes } from './routes/admin-audit.js';
+import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerOpsRoutes } from './routes/ops.js';
+import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
 import { registerSyncRoutes } from './routes/sync.js';
 
 export interface BuiltApp {
@@ -197,6 +199,8 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerAuthRoutes(fastify, { pool, env, rateLimiter });
   registerDeviceRoutes(fastify, pool);
   registerAdminAuditRoutes(fastify, pool);
+  registerAdminCatalogRoutes(fastify, pool);
+  registerPublicCatalogRoutes(fastify, pool);
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({

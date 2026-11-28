@@ -1,6 +1,12 @@
+import { useState } from 'react';
 import { hasPermission, Permission, type Role } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import '@tableflow/ui/tokens.css';
+import {
+  AdminMenuManager,
+  type AdminCatalogCategory,
+  type AdminCatalogItem,
+} from './components/AdminMenuManager.js';
 
 export interface ConsoleNavItem {
   readonly path: '/floor' | '/orders' | '/cashier' | '/kds' | '/admin';
@@ -22,14 +28,25 @@ export function getVisibleNavItems(role: Role): readonly ConsoleNavItem[] {
 
 export function ConsoleShell({
   role = 'owner',
-  activePath = '/orders',
+  activePath: initialPath = '/orders',
+  initialItems = [],
+  initialCategories = [],
   onNavigate,
 }: {
   readonly role?: Role;
   readonly activePath?: ConsoleNavItem['path'];
+  readonly initialItems?: readonly AdminCatalogItem[];
+  readonly initialCategories?: readonly AdminCatalogCategory[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
+  const [activePath, setActivePath] = useState<ConsoleNavItem['path']>(initialPath);
+  const [items, setItems] = useState<readonly AdminCatalogItem[]>(initialItems);
+
+  const selectPath = (path: ConsoleNavItem['path']) => {
+    setActivePath(path);
+    onNavigate?.(path);
+  };
 
   return (
     <div
@@ -55,7 +72,9 @@ export function ConsoleShell({
             <Button
               key={item.path}
               variant={item.path === activePath ? 'primary' : 'secondary'}
-              onClick={() => onNavigate?.(item.path)}
+              onClick={() => {
+                selectPath(item.path);
+              }}
             >
               {item.label}
             </Button>
@@ -64,7 +83,39 @@ export function ConsoleShell({
       </header>
       <main style={{ padding: '24px' }}>
         <h1>{navItems.find((i) => i.path === activePath)?.label ?? 'Console'}</h1>
-        <p>Role-gated console ready ({role}).</p>
+        {activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
+          <AdminMenuManager
+            items={items}
+            categories={initialCategories}
+            onToggle86={(itemId, nextAvail) => {
+              setItems((prev) =>
+                prev.map((it) => (it.id === itemId ? { ...it, is_available: nextAvail } : it)),
+              );
+            }}
+            onCreateItem={(input) => {
+              setItems((prev) => [
+                ...prev,
+                {
+                  id: `local-${prev.length + 1}`,
+                  category_id: input.categoryId,
+                  sku: null,
+                  base_price_minor: input.basePriceMinor,
+                  currency: 'INR',
+                  spice_level: input.spiceLevel,
+                  is_vegetarian: input.isVegetarian,
+                  is_available: true,
+                  translations: [
+                    { locale: 'en', name: input.nameEn, description: '' },
+                    { locale: 'hi', name: input.nameHi, description: '' },
+                  ],
+                  allergens: [],
+                },
+              ]);
+            }}
+          />
+        ) : (
+          <p>Role-gated console ready ({role}).</p>
+        )}
       </main>
     </div>
   );

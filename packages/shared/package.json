@@ -38,6 +38,10 @@
       "types": "./dist/events.d.ts",
       "import": "./dist/events.js"
     },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js"
+    },
     "./i18n": {
       "types": "./dist/i18n.d.ts",
       "import": "./dist/i18n.js"
