@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, Lint, Unit & Property Tests, Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Unit & Property Tests
+        run: pnpm test:unit
+      - name: Build
+        run: pnpm build
+      - name: Dependency audit
+        run: pnpm audit --audit-level=high || true
+
+  integration:
+    name: Integration Tests (PostgreSQL 16 + Redis 7)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tableflow
+          POSTGRES_PASSWORD: tableflow
+          POSTGRES_DB: tableflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U tableflow -d tableflow"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@localhost:5432/tableflow
+      REDIS_URL: redis://localhost:6379
+      ALLOW_DEGRADED_REDIS: 'false'
+      JWT_ACCESS_SECRET: ci-test-access-secret-must-be-at-least-32-chars-long-001
+      JWT_REFRESH_SECRET: ci-test-refresh-secret-must-be-at-least-32-chars-long-002
+      GUEST_SESSION_SECRET: ci-test-guest-secret-must-be-at-least-32-chars-long-003
+      QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm db:migrate
+      - run: pnpm test:integration

@@ -1,0 +1,49 @@
+:root {
+  --tf-color-surface: #ffffff;
+  --tf-color-surface-alt: #f8fafc;
+  --tf-color-text: #0f172a;
+  --tf-color-text-muted: #475569;
+  --tf-color-primary: #b45309;
+  --tf-color-primary-contrast: #ffffff;
+  --tf-color-accent: #0f766e;
+  --tf-color-danger: #b91c1c;
+  --tf-color-warning: #b45309;
+  --tf-color-success: #15803d;
+  --tf-color-border: #cbd5e1;
+
+  --tf-space-1: 4px;
+  --tf-space-2: 8px;
+  --tf-space-3: 12px;
+  --tf-space-4: 16px;
+  --tf-space-6: 24px;
+  --tf-space-8: 32px;
+
+  --tf-radius-sm: 6px;
+  --tf-radius-md: 10px;
+  --tf-radius-lg: 16px;
+
+  --tf-motion-fast: 150ms;
+  --tf-motion-normal: 200ms;
+
+  --tf-z-base: 0;
+  --tf-z-sticky: 20;
+  --tf-z-sheet: 40;
+  --tf-z-toast: 60;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tf-color-surface: #0f172a;
+    --tf-color-surface-alt: #1e293b;
+    --tf-color-text: #f8fafc;
+    --tf-color-text-muted: #cbd5e1;
+    --tf-color-border: #334155;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tf-motion-fast: 0ms;
+    --tf-motion-normal: 0ms;
+  }
+}

@@ -1,0 +1,200 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type pg from 'pg';
+import {
+  AppError,
+  assertPermission,
+  DeviceActorSchema,
+  ErrorCode,
+  getPermissionsForRole,
+  RoleSchema,
+  type DeviceActor,
+  type Permission,
+  type StaffActor,
+} from '@tableflow/shared';
+import { withSystemDb } from '@tableflow/db';
+import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
+
+export type AuthPolicy =
+  | { readonly kind: 'public' }
+  | { readonly kind: 'internal' }
+  | { readonly kind: 'staff'; readonly permissions?: readonly Permission[] | undefined }
+  | { readonly kind: 'device'; readonly permissions?: readonly Permission[] | undefined }
+  | { readonly kind: 'staff_or_device'; readonly permissions?: readonly Permission[] | undefined };
+
+export type AuthenticatedActor = StaffActor | DeviceActor;
+
+export interface RouteAuthRecord {
+  readonly method: string;
+  readonly url: string;
+  readonly auth: AuthPolicy;
+}
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    auth?: AuthPolicy;
+  }
+  interface FastifyRequest {
+    correlationId: string;
+    actor?: AuthenticatedActor | undefined;
+  }
+}
+
+export interface AuthPluginDeps {
+  readonly pool: pg.Pool;
+  readonly jwtAccessSecret: string;
+  readonly registry?: RouteAuthRecord[];
+}
+
+async function resolveDeviceActor(
+  pool: pg.Pool,
+  rawDeviceToken: string,
+): Promise<DeviceActor> {
+  const tokenHash = sha256Hex(rawDeviceToken);
+  const row = await withSystemDb(pool, async (client) => {
+    const res = await client.query<{
+      id: string;
+      tenant_id: string;
+      venue_id: string;
+      kind: 'staff_tablet' | 'kds' | 'cashier';
+      station_id: string | null;
+      revoked_at: Date | null;
+    }>(
+      `SELECT id, tenant_id, venue_id, kind, station_id, revoked_at
+       FROM devices
+       WHERE token_hash = $1
+       LIMIT 1`,
+      [tokenHash],
+    );
+    const device = res.rows[0];
+    if (device !== undefined && device.revoked_at === null) {
+      await client.query(`UPDATE devices SET last_seen_at = NOW() WHERE id = $1`, [device.id]);
+    }
+    return device;
+  });
+
+  if (row === undefined) {
+    throw new AppError({
+      code: ErrorCode.AUTH_UNAUTHORIZED,
+      httpStatus: 401,
+      message: 'Invalid device token',
+    });
+  }
+  if (row.revoked_at !== null) {
+    throw new AppError({
+      code: ErrorCode.AUTH_DEVICE_REVOKED,
+      httpStatus: 401,
+      message: 'Device has been revoked',
+    });
+  }
+
+  const mappedRole = row.kind === 'kds' ? 'kitchen' : row.kind === 'cashier' ? 'cashier' : 'waiter';
+  const role = RoleSchema.parse(mappedRole);
+  return DeviceActorSchema.parse({
+    kind: 'device',
+    deviceId: row.id,
+    tenantId: row.tenant_id,
+    venueId: row.venue_id,
+    deviceKind: row.kind,
+    stationId: row.station_id,
+    role,
+    permissions: [...getPermissionsForRole(role)],
+  });
+}
+
+function extractBearer(authHeader: string | undefined): string | null {
+  if (authHeader === undefined) {
+    return null;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  return match?.[1] ?? null;
+}
+
+export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): void {
+  app.addHook('onRoute', (routeOptions) => {
+    const isDocsRoute = routeOptions.url === '/docs' || routeOptions.url.startsWith('/docs/');
+    if (isDocsRoute) {
+      return;
+    }
+    const policy = routeOptions.config?.auth;
+    if (policy === undefined) {
+      throw new Error(
+        `Route ${String(routeOptions.method)} ${routeOptions.url} is missing explicit config.auth policy`,
+      );
+    }
+    deps.registry?.push({
+      method: Array.isArray(routeOptions.method)
+        ? routeOptions.method.join(',')
+        : routeOptions.method,
+      url: routeOptions.url,
+      auth: policy,
+    });
+  });
+
+  app.addHook('preHandler', async (request: FastifyRequest, _reply: FastifyReply) => {
+    const isDocsRoute =
+      request.url === '/docs' || request.url.startsWith('/docs/') || request.url.startsWith('/docs?');
+    if (isDocsRoute) {
+      return;
+    }
+
+    const policy = request.routeOptions.config.auth;
+    if (policy === undefined) {
+      throw new AppError({
+        code: ErrorCode.AUTH_FORBIDDEN,
+        httpStatus: 403,
+        message: 'Route access policy missing; denied by default',
+      });
+    }
+
+    if (policy.kind === 'public' || policy.kind === 'internal') {
+      return;
+    }
+
+    const bearer = extractBearer(request.headers.authorization);
+    const deviceHeader =
+      typeof request.headers['x-device-token'] === 'string'
+        ? request.headers['x-device-token']
+        : undefined;
+
+    let actor: AuthenticatedActor | undefined;
+    if (policy.kind === 'staff') {
+      if (bearer === null) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Bearer access token required',
+        });
+      }
+      actor = await verifyAccessToken(bearer, deps.jwtAccessSecret);
+    } else if (policy.kind === 'device') {
+      if (deviceHeader === undefined) {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Device token required',
+        });
+      }
+      actor = await resolveDeviceActor(deps.pool, deviceHeader);
+    } else {
+      if (bearer !== null) {
+        actor = await verifyAccessToken(bearer, deps.jwtAccessSecret);
+      } else if (deviceHeader !== undefined) {
+        actor = await resolveDeviceActor(deps.pool, deviceHeader);
+      } else {
+        throw new AppError({
+          code: ErrorCode.AUTH_UNAUTHORIZED,
+          httpStatus: 401,
+          message: 'Authentication required',
+        });
+      }
+    }
+
+    request.actor = actor;
+
+    if (policy.permissions !== undefined) {
+      for (const perm of policy.permissions) {
+        assertPermission(actor.role, perm);
+      }
+    }
+  });
+}

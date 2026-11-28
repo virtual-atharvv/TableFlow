@@ -1,0 +1,182 @@
+import type { Server as HttpServer } from 'node:http';
+import { createAdapter } from '@socket.io/redis-adapter';
+import type pg from 'pg';
+import type { Logger } from 'pino';
+import { Server as SocketIOServer, type Socket } from 'socket.io';
+import {
+  DeviceActorSchema,
+  getPermissionsForRole,
+  parseRoom,
+  RoleSchema,
+  type ApiEnv,
+  type DeviceActor,
+  type StaffActor,
+} from '@tableflow/shared';
+import { withSystemDb } from '@tableflow/db';
+import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
+import type { MetricsRegistry } from '../lib/metrics.js';
+import type { RedisManager } from '../lib/redis.js';
+
+type SocketActor = StaffActor | DeviceActor;
+
+interface SocketData {
+  actor?: SocketActor;
+}
+
+export interface RealtimeGatewayDeps {
+  readonly httpServer: HttpServer;
+  readonly env: ApiEnv;
+  readonly pool: pg.Pool;
+  readonly redisManager: RedisManager;
+  readonly metrics: MetricsRegistry;
+  readonly logger: Logger;
+}
+
+function isActorAuthorizedForRoom(actor: SocketActor, room: string, venueBelongsToTenant: boolean): boolean {
+  const parsed = parseRoom(room);
+  if (parsed === null) {
+    return false;
+  }
+
+  if (parsed.kind === 'venue_channel' || parsed.kind === 'station') {
+    if (!venueBelongsToTenant) {
+      return false;
+    }
+    if (actor.venueId !== null && actor.venueId !== parsed.venueId) {
+      return false;
+    }
+    if (actor.kind === 'device' && actor.deviceKind === 'kds') {
+      return parsed.kind === 'station' && actor.stationId === parsed.stationId;
+    }
+    return true;
+  }
+
+  // Session/table/game rooms for staff require venue scoping (checked via DB if needed in P2+)
+  return venueBelongsToTenant;
+}
+
+export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<SocketIOServer> {
+  const io = new SocketIOServer(deps.httpServer, {
+    cors: {
+      origin: [deps.env.GUEST_PUBLIC_URL, deps.env.CONSOLE_PUBLIC_URL],
+      credentials: true,
+    },
+    pingInterval: 25_000, // §9.4
+    pingTimeout: 20_000,
+    maxHttpBufferSize: 100 * 1024,
+  });
+
+  const redisClient = deps.redisManager.getClient();
+  if (redisClient !== null) {
+    const pubClient = redisClient.duplicate();
+    const subClient = redisClient.duplicate();
+    io.adapter(createAdapter(pubClient, subClient));
+  }
+
+  io.use((socket: Socket, next) => {
+    void (async () => {
+      try {
+        const authPayload = socket.handshake.auth as { token?: unknown; deviceToken?: unknown };
+        if (typeof authPayload.token === 'string' && authPayload.token.length > 0) {
+          const actor = await verifyAccessToken(authPayload.token, deps.env.JWT_ACCESS_SECRET);
+          (socket.data as SocketData).actor = actor;
+          next();
+          return;
+        }
+
+        if (typeof authPayload.deviceToken === 'string' && authPayload.deviceToken.length > 0) {
+          const tokenHash = sha256Hex(authPayload.deviceToken);
+          const device = await withSystemDb(deps.pool, async (client) => {
+            const res = await client.query<{
+              id: string;
+              tenant_id: string;
+              venue_id: string;
+              kind: 'staff_tablet' | 'kds' | 'cashier';
+              station_id: string | null;
+              revoked_at: Date | null;
+            }>(
+              `SELECT id, tenant_id, venue_id, kind, station_id, revoked_at
+               FROM devices WHERE token_hash = $1 LIMIT 1`,
+              [tokenHash],
+            );
+            return res.rows[0];
+          });
+          if (device === undefined || device.revoked_at !== null) {
+            next(new Error('Unauthorized device'));
+            return;
+          }
+          const role = RoleSchema.parse(
+            device.kind === 'kds' ? 'kitchen' : device.kind === 'cashier' ? 'cashier' : 'waiter',
+          );
+          (socket.data as SocketData).actor = DeviceActorSchema.parse({
+            kind: 'device',
+            deviceId: device.id,
+            tenantId: device.tenant_id,
+            venueId: device.venue_id,
+            deviceKind: device.kind,
+            stationId: device.station_id,
+            role,
+            permissions: [...getPermissionsForRole(role)],
+          });
+          next();
+          return;
+        }
+
+        next(new Error('Authentication required'));
+      } catch {
+        next(new Error('Invalid authentication token'));
+      }
+    })();
+  });
+
+  io.on('connection', (socket) => {
+    deps.metrics.setWsConnectionsActive(io.engine.clientsCount);
+    const data = socket.data as SocketData;
+
+    socket.on(
+      'room:join',
+      async (
+        room: unknown,
+        ack?: (res: { ok: boolean; error?: string }) => void,
+      ) => {
+        if (typeof room !== 'string' || data.actor === undefined) {
+          ack?.({ ok: false, error: 'Unauthorized' });
+          return;
+        }
+
+        const parsed = parseRoom(room);
+        if (parsed === null) {
+          ack?.({ ok: false, error: 'Invalid room' });
+          return;
+        }
+
+        let venueBelongsToTenant = false;
+        if (parsed.kind === 'venue_channel' || parsed.kind === 'station') {
+          const venueId = parsed.venueId;
+          const actorTenantId = data.actor.tenantId;
+          venueBelongsToTenant = await withSystemDb(deps.pool, async (client) => {
+            const res = await client.query<{ id: string }>(
+              `SELECT id FROM venues WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+              [venueId, actorTenantId],
+            );
+            return res.rows.length > 0;
+          });
+        }
+
+        if (!isActorAuthorizedForRoom(data.actor, room, venueBelongsToTenant)) {
+          ack?.({ ok: false, error: 'Forbidden room' });
+          return;
+        }
+
+        await socket.join(room);
+        ack?.({ ok: true });
+      },
+    );
+
+    socket.on('disconnect', () => {
+      deps.metrics.setWsConnectionsActive(io.engine.clientsCount);
+    });
+  });
+
+  return io;
+}

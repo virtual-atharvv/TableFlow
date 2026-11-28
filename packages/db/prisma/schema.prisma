@@ -1,0 +1,1086 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// =============================================================================
+// 6.1 Core Organisation
+// =============================================================================
+
+model Tenant {
+  id        String   @id @db.Uuid
+  name      String
+  plan      String   @default("standard")
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venues       Venue[]
+  memberships  Membership[]
+  guestProfiles GuestProfile[]
+
+  @@map("tenants")
+}
+
+model Venue {
+  id              String   @id @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  slug            String   @unique
+  name            String
+  timezone        String   @default("Asia/Kolkata")
+  defaultLocale   String   @default("en") @map("default_locale")
+  supportedLocales String[] @default(["en"]) @map("supported_locales")
+  currency        String   @default("INR") @db.Char(3)
+  country         String   @default("IN") @db.Char(2)
+  address         String?
+  lat             Float?
+  lng             Float?
+  geofenceRadiusM Int?     @map("geofence_radius_m")
+  customDomain    String?  @unique @map("custom_domain")
+  logoMediaId     String?  @map("logo_media_id") @db.Uuid
+  brandTheme      Json     @default("{}") @map("brand_theme")
+  taxIds          Json     @default("{}") @map("tax_ids")
+  receiptFooter   String?  @map("receipt_footer")
+  googlePlaceId   String?  @map("google_place_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  settings VenueSetting?
+
+  @@index([tenantId])
+  @@map("venues")
+}
+
+model VenueSetting {
+  venueId               String   @id @map("venue_id") @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  features              Json     @default("{}")
+  orderMode             String   @default("staff_confirm") @map("order_mode")
+  sessionJoinMode       String   @default("open") @map("session_join_mode")
+  maxOpenOrdersPerSession Int    @default(10) @map("max_open_orders_per_session")
+  orderCooldownS        Int      @default(15) @map("order_cooldown_s")
+  serviceChargeBps      Int      @default(0) @map("service_charge_bps")
+  tipPresetsBps         Int[]    @default([500, 1000, 1500]) @map("tip_presets_bps")
+  tipDefaultBps         Int      @default(0) @map("tip_default_bps")
+  taxMode               String   @default("exclusive") @map("tax_mode")
+  rounding              String   @default("none")
+  wifiGate              String   @default("after_first_order") @map("wifi_gate")
+  idleSessionMinutes    Int      @default(180) @map("idle_session_minutes")
+  kdsThresholds         Json     @default("{}") @map("kds_thresholds")
+  paymentMethodsEnabled String[] @default(["card", "cash"]) @map("payment_methods_enabled")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("venue_settings")
+}
+
+model User {
+  id            String   @id @db.Uuid
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  name          String
+  locale        String   @default("en")
+  totpSecretEnc String?  @map("totp_secret_enc")
+  totpEnabled   Boolean  @default(false) @map("totp_enabled")
+  status        String   @default("active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model Membership {
+  id         String   @id @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  venueId    String?  @map("venue_id") @db.Uuid
+  role       String
+  pinHash    String?  @map("pin_hash")
+  sectionIds String[] @default([]) @map("section_ids") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId, venueId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model RefreshToken {
+  id           String    @id @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Device {
+  id         String    @id @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  venueId    String    @map("venue_id") @db.Uuid
+  kind       String
+  name       String
+  stationId  String?   @map("station_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("devices")
+}
+
+model Section {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  name      String
+  color     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("sections")
+}
+
+model Floor {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  name      String
+  sort      Int      @default(0)
+  layout    Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("floors")
+}
+
+model Table {
+  id                String   @id @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  floorId           String   @map("floor_id") @db.Uuid
+  venueId           String   @map("venue_id") @db.Uuid
+  code              String
+  label             String
+  seats             Int      @default(4)
+  shape             String   @default("rect")
+  x                 Float    @default(0)
+  y                 Float    @default(0)
+  w                 Float    @default(80)
+  h                 Float    @default(80)
+  rotation          Float    @default(0)
+  sectionId         String?  @map("section_id") @db.Uuid
+  status            String   @default("free")
+  mergedIntoTableId String?  @map("merged_into_table_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([venueId, code])
+  @@index([tenantId])
+  @@index([venueId, status])
+  @@map("tables")
+}
+
+model TableQrKey {
+  id         String    @id @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  tableId    String    @map("table_id") @db.Uuid
+  keyVersion Int       @map("key_version")
+  secretEnc  String    @map("secret_enc")
+  active     Boolean   @default(true)
+  rotatedAt  DateTime? @map("rotated_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tableId, keyVersion])
+  @@index([tenantId])
+  @@map("table_qr_keys")
+}
+
+// =============================================================================
+// 6.2 Catalog
+// =============================================================================
+
+model Menu {
+  id        String    @id @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  venueId   String    @map("venue_id") @db.Uuid
+  name      String
+  schedule  Json      @default("{}")
+  active    Boolean   @default(true)
+  sort      Int       @default(0)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("menus")
+}
+
+model MenuCategory {
+  id        String    @id @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  menuId    String    @map("menu_id") @db.Uuid
+  parentId  String?   @map("parent_id") @db.Uuid
+  name      String
+  sort      Int       @default(0)
+  icon      String?
+  visible   Boolean   @default(true)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([menuId])
+  @@map("menu_categories")
+}
+
+model TaxClass {
+  id                String   @id @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  venueId           String   @map("venue_id") @db.Uuid
+  name              String
+  rateBps           Int      @map("rate_bps")
+  inclusiveOverride Boolean? @map("inclusive_override")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("tax_classes")
+}
+
+model Station {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  venueId     String   @map("venue_id") @db.Uuid
+  name        String
+  color       String
+  sort        Int      @default(0)
+  printTarget String?  @map("print_target")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("stations")
+}
+
+model RoutingRule {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  match     Json
+  stationId String   @map("station_id") @db.Uuid
+  priority  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("routing_rules")
+}
+
+model MenuItem {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  venueId         String    @map("venue_id") @db.Uuid
+  categoryId      String    @map("category_id") @db.Uuid
+  sku             String?
+  basePriceMinor  BigInt    @map("base_price_minor")
+  currency        String    @default("INR") @db.Char(3)
+  taxClassId      String?   @map("tax_class_id") @db.Uuid
+  prepTimeS       Int       @default(600) @map("prep_time_s")
+  stationId       String?   @map("station_id") @db.Uuid
+  spiceLevel      Int       @default(0) @map("spice_level")
+  calories        Int?
+  isVegetarian    Boolean   @default(false) @map("is_vegetarian")
+  isVegan         Boolean   @default(false) @map("is_vegan")
+  isHalal         Boolean   @default(false) @map("is_halal")
+  isKosher        Boolean   @default(false) @map("is_kosher")
+  isGlutenFree    Boolean   @default(false) @map("is_gluten_free")
+  requiresAgeCheck Boolean  @default(false) @map("requires_age_check")
+  isAvailable     Boolean   @default(true) @map("is_available")
+  stockCount      Int?      @map("stock_count")
+  stockMode       String    @default("unlimited") @map("stock_mode")
+  maxPerOrder     Int?      @map("max_per_order")
+  badges          String[]  @default([])
+  sort            Int       @default(0)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId, categoryId])
+  @@map("menu_items")
+}
+
+model ItemTranslation {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  itemId      String   @map("item_id") @db.Uuid
+  locale      String
+  name        String
+  description String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([itemId, locale])
+  @@index([tenantId])
+  @@map("item_translations")
+}
+
+model Media {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  storageKey  String   @map("storage_key")
+  mime        String
+  w           Int?
+  h           Int?
+  derivatives Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("media")
+}
+
+model ItemMedia {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  sort      Int      @default(0)
+  altText   String   @default("") @map("alt_text")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([itemId])
+  @@map("item_media")
+}
+
+model ItemVariant {
+  id                 String   @id @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  itemId             String   @map("item_id") @db.Uuid
+  name               String
+  priceDeltaMinor    BigInt?  @map("price_delta_minor")
+  absolutePriceMinor BigInt?  @map("absolute_price_minor")
+  isDefault          Boolean  @default(false) @map("is_default")
+  sort               Int      @default(0)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([itemId])
+  @@map("item_variants")
+}
+
+model Allergen {
+  code String @id
+  icon String
+
+  @@map("allergens")
+}
+
+model ItemAllergen {
+  id           String   @id @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  itemId       String   @map("item_id") @db.Uuid
+  allergenCode String   @map("allergen_code")
+  level        String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([itemId, allergenCode])
+  @@index([tenantId])
+  @@map("item_allergens")
+}
+
+model ModifierGroup {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  name      String
+  minSelect Int      @default(0) @map("min_select")
+  maxSelect Int      @default(1) @map("max_select")
+  required  Boolean  @default(false)
+  sort      Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("modifier_groups")
+}
+
+model Modifier {
+  id               String   @id @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  groupId          String   @map("group_id") @db.Uuid
+  name             String
+  priceDeltaMinor  BigInt   @default(0) @map("price_delta_minor")
+  isAvailable      Boolean  @default(true) @map("is_available")
+  isDefault        Boolean  @default(false) @map("is_default")
+  sort             Int      @default(0)
+  allergenOverrides String[] @default([]) @map("allergen_overrides")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([groupId])
+  @@map("modifiers")
+}
+
+model ItemModifierGroup {
+  id        String @id @db.Uuid
+  tenantId  String @map("tenant_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  groupId   String @map("group_id") @db.Uuid
+  sort      Int    @default(0)
+
+  @@unique([itemId, groupId])
+  @@index([tenantId])
+  @@map("item_modifier_groups")
+}
+
+model Deal {
+  id         String    @id @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  venueId    String    @map("venue_id") @db.Uuid
+  name       String
+  type       String
+  rule       Json
+  schedule   Json      @default("{}")
+  stackable  Boolean   @default(false)
+  priority   Int       @default(0)
+  activeFrom DateTime? @map("active_from") @db.Timestamptz(6)
+  activeTo   DateTime? @map("active_to") @db.Timestamptz(6)
+  autoApply  Boolean   @default(false) @map("auto_apply")
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("deals")
+}
+
+// =============================================================================
+// 6.3 Sessions & Ordering
+// =============================================================================
+
+model TableSession {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  venueId           String    @map("venue_id") @db.Uuid
+  tableId           String    @map("table_id") @db.Uuid
+  code              String    @db.Char(4)
+  status            String    @default("open")
+  openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(6)
+  partySize         Int?      @map("party_size")
+  hostParticipantId String?   @map("host_participant_id") @db.Uuid
+  locale            String    @default("en")
+  version           Int       @default(1)
+  source            String    @default("qr")
+  tableNote         String?   @map("table_note")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId, status])
+  @@index([tableId])
+  @@map("table_sessions")
+}
+
+model SessionParticipant {
+  id                   String   @id @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  sessionId            String   @map("session_id") @db.Uuid
+  displayName          String   @map("display_name")
+  deviceFingerprintHash String  @map("device_fingerprint_hash")
+  joinedAt             DateTime @default(now()) @map("joined_at") @db.Timestamptz(6)
+  isHost               Boolean  @default(false) @map("is_host")
+  guestProfileId       String?  @map("guest_profile_id") @db.Uuid
+  excludedAllergens    String[] @default([]) @map("excluded_allergens")
+
+  @@index([tenantId])
+  @@index([sessionId])
+  @@map("session_participants")
+}
+
+model Cart {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  version   Int      @default(1)
+  state     String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([sessionId])
+  @@map("carts")
+}
+
+model CartItem {
+  id             String   @id @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  cartId         String   @map("cart_id") @db.Uuid
+  participantId  String   @map("participant_id") @db.Uuid
+  itemId         String   @map("item_id") @db.Uuid
+  variantId      String?  @map("variant_id") @db.Uuid
+  qty            Int
+  modifierIds    String[] @default([]) @map("modifier_ids") @db.Uuid
+  notes          String?
+  idempotencyKey String   @map("idempotency_key")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+model Order {
+  id                     String    @id @db.Uuid
+  tenantId               String    @map("tenant_id") @db.Uuid
+  sessionId              String    @map("session_id") @db.Uuid
+  venueId                String    @map("venue_id") @db.Uuid
+  number                 String
+  businessDate           DateTime  @map("business_date") @db.Date
+  roundNo                Int       @map("round_no")
+  status                 String    @default("submitted")
+  placedByParticipantId  String?   @map("placed_by_participant_id") @db.Uuid
+  placedAt               DateTime  @default(now()) @map("placed_at") @db.Timestamptz(6)
+  confirmedAt            DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedByUserId      String?   @map("confirmed_by_user_id") @db.Uuid
+  rejectedReason         String?   @map("rejected_reason")
+  subtotalMinor          BigInt    @map("subtotal_minor")
+  currency               String    @default("INR") @db.Char(3)
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([venueId, number, businessDate])
+  @@index([tenantId])
+  @@index([sessionId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id               String    @id @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  venueId          String    @map("venue_id") @db.Uuid
+  orderId          String    @map("order_id") @db.Uuid
+  itemId           String    @map("item_id") @db.Uuid
+  nameSnapshot     String    @map("name_snapshot")
+  variantName      String?   @map("variant_name")
+  unitPriceMinor   BigInt    @map("unit_price_minor")
+  taxRateBps       Int       @map("tax_rate_bps")
+  taxInclusive     Boolean   @map("tax_inclusive")
+  qty              Int
+  lineTotalMinor   BigInt    @map("line_total_minor")
+  currency         String    @default("INR") @db.Char(3)
+  notes            String?
+  stationId        String?   @map("station_id") @db.Uuid
+  course           Int       @default(1)
+  status           String    @default("pending")
+  firedAt          DateTime? @map("fired_at") @db.Timestamptz(6)
+  readyAt          DateTime? @map("ready_at") @db.Timestamptz(6)
+  servedAt         DateTime? @map("served_at") @db.Timestamptz(6)
+  voidedAt         DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason       String?   @map("void_reason")
+  prepTargetS      Int       @default(600) @map("prep_target_s")
+  requiresAgeCheck Boolean   @default(false) @map("requires_age_check")
+  allergenSnapshot String[]  @default([]) @map("allergen_snapshot")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([venueId, stationId, status, firedAt])
+  @@map("order_items")
+}
+
+model OrderItemModifier {
+  id              String @id @db.Uuid
+  tenantId        String @map("tenant_id") @db.Uuid
+  orderItemId     String @map("order_item_id") @db.Uuid
+  nameSnapshot    String @map("name_snapshot")
+  priceDeltaMinor BigInt @map("price_delta_minor")
+
+  @@index([tenantId])
+  @@index([orderItemId])
+  @@map("order_item_modifiers")
+}
+
+model OrderEvent {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  actorType String   @map("actor_type")
+  eventType String   @map("event_type")
+  fromState String?  @map("from_state")
+  toState   String?  @map("to_state")
+  meta      Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("order_events")
+}
+
+model ServiceRequest {
+  id               String    @id @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  venueId          String    @map("venue_id") @db.Uuid
+  sessionId        String    @map("session_id") @db.Uuid
+  tableId          String    @map("table_id") @db.Uuid
+  type             String
+  note             String?
+  status           String    @default("open")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  acknowledgedAt   DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  acknowledgedById String?   @map("acknowledged_by") @db.Uuid
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+  assigneeId       String?   @map("assignee_id") @db.Uuid
+
+  @@index([tenantId])
+  @@index([venueId, status])
+  @@map("service_requests")
+}
+
+// =============================================================================
+// 6.4 Billing & Payments
+// =============================================================================
+
+model Bill {
+  id                 String    @id @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  venueId            String    @map("venue_id") @db.Uuid
+  sessionId          String    @unique @map("session_id") @db.Uuid
+  version            Int       @default(1)
+  currency           String    @default("INR") @db.Char(3)
+  subtotalMinor      BigInt    @default(0) @map("subtotal_minor")
+  discountMinor      BigInt    @default(0) @map("discount_minor")
+  serviceChargeMinor BigInt    @default(0) @map("service_charge_minor")
+  taxMinor           BigInt    @default(0) @map("tax_minor")
+  tipMinor           BigInt    @default(0) @map("tip_minor")
+  roundingMinor      BigInt    @default(0) @map("rounding_minor")
+  totalMinor         BigInt    @default(0) @map("total_minor")
+  paidMinor          BigInt    @default(0) @map("paid_minor")
+  balanceMinor       BigInt    @default(0) @map("balance_minor")
+  status             String    @default("open")
+  lockedAt           DateTime? @map("locked_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId, status])
+  @@map("bills")
+}
+
+model BillLine {
+  id                     String    @id @db.Uuid
+  tenantId               String    @map("tenant_id") @db.Uuid
+  billId                 String    @map("bill_id") @db.Uuid
+  orderItemId            String    @map("order_item_id") @db.Uuid
+  description            String
+  qty                    Int
+  amountMinor            BigInt    @map("amount_minor")
+  taxMinor               BigInt    @map("tax_minor")
+  claimedByParticipantId String?   @map("claimed_by_participant_id") @db.Uuid
+  claimExpiresAt         DateTime? @map("claim_expires_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([billId])
+  @@map("bill_lines")
+}
+
+model BillAdjustment {
+  id              String   @id @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  billId          String   @map("bill_id") @db.Uuid
+  kind            String
+  amountMinor     BigInt   @map("amount_minor")
+  reason          String
+  appliedByUserId String   @map("applied_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([billId])
+  @@map("bill_adjustments")
+}
+
+model Payment {
+  id             String    @id @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  venueId        String    @map("venue_id") @db.Uuid
+  billId         String    @map("bill_id") @db.Uuid
+  participantId  String?   @map("participant_id") @db.Uuid
+  method         String
+  provider       String
+  providerRef    String?   @map("provider_ref")
+  amountMinor    BigInt    @map("amount_minor")
+  tipMinor       BigInt    @default(0) @map("tip_minor")
+  currency       String    @default("INR") @db.Char(3)
+  status         String    @default("initiated")
+  failureCode    String?   @map("failure_code")
+  idempotencyKey String    @map("idempotency_key")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  capturedAt     DateTime? @map("captured_at") @db.Timestamptz(6)
+
+  @@unique([provider, providerRef])
+  @@index([tenantId])
+  @@index([billId])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id          String @id @db.Uuid
+  tenantId    String @map("tenant_id") @db.Uuid
+  paymentId   String @map("payment_id") @db.Uuid
+  billLineId  String @map("bill_line_id") @db.Uuid
+  amountMinor BigInt @map("amount_minor")
+
+  @@index([tenantId])
+  @@index([paymentId])
+  @@map("payment_allocations")
+}
+
+model Refund {
+  id             String   @id @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  paymentId      String   @map("payment_id") @db.Uuid
+  amountMinor    BigInt   @map("amount_minor")
+  reason         String
+  issuedByUserId String   @map("issued_by_user_id") @db.Uuid
+  providerRef    String?  @map("provider_ref")
+  status         String   @default("pending")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+model WebhookEvent {
+  id          String    @id @db.Uuid
+  provider    String
+  eventId     String    @map("event_id")
+  type        String
+  payload     Json
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([provider, eventId])
+  @@map("webhook_events")
+}
+
+model Receipt {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  venueId           String    @map("venue_id") @db.Uuid
+  sessionId         String    @map("session_id") @db.Uuid
+  paymentId         String?   @map("payment_id") @db.Uuid
+  receiptNumber     String    @map("receipt_number")
+  emailEnc          String?   @map("email_enc")
+  locale            String    @default("en")
+  status            String    @default("queued")
+  providerMessageId String?   @map("provider_message_id")
+  pdfMediaId        String?   @map("pdf_media_id") @db.Uuid
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([venueId, receiptNumber])
+  @@index([tenantId])
+  @@map("receipts")
+}
+
+// =============================================================================
+// 6.5 Engagement
+// =============================================================================
+
+model WifiConfig {
+  id             String   @id @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  venueId        String   @unique @map("venue_id") @db.Uuid
+  ssid           String
+  passwordEnc    String   @map("password_enc")
+  security       String   @default("WPA2")
+  hidden         Boolean  @default(false)
+  qrPayload      String   @map("qr_payload")
+  rotateEveryDays Int     @default(90) @map("rotate_every_days")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("wifi_configs")
+}
+
+model GuestProfile {
+  id               String    @id @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  emailEnc         String?   @map("email_enc")
+  emailBlindIndex  String?   @map("email_blind_index")
+  phoneEnc         String?   @map("phone_enc")
+  phoneBlindIndex  String?   @map("phone_blind_index")
+  verifiedAt       DateTime? @map("verified_at") @db.Timestamptz(6)
+  marketingConsent Boolean   @default(false) @map("marketing_consent")
+  locale           String    @default("en")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, emailBlindIndex])
+  @@map("guest_profiles")
+}
+
+model LoyaltyAccount {
+  id             String   @id @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  guestProfileId String   @unique @map("guest_profile_id") @db.Uuid
+  pointsBalance  Int      @default(0) @map("points_balance")
+  lifetimePoints Int      @default(0) @map("lifetime_points")
+  tier           String   @default("bronze")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyLedger {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  delta     Int
+  reason    String
+  refId     String   @map("ref_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([accountId, reason, refId])
+  @@index([tenantId])
+  @@map("loyalty_ledger")
+}
+
+model Reward {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  venueId    String?  @map("venue_id") @db.Uuid
+  name       String
+  pointsCost Int      @map("points_cost")
+  type       String
+  itemId     String?  @map("item_id") @db.Uuid
+  value      Int      @default(0)
+  stock      Int?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("rewards")
+}
+
+model Redemption {
+  id            String   @id @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  rewardId      String   @map("reward_id") @db.Uuid
+  code          String   @unique
+  status        String   @default("issued")
+  appliedBillId String?  @map("applied_bill_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("redemptions")
+}
+
+model GameRoom {
+  id            String   @id @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  venueId       String   @map("venue_id") @db.Uuid
+  gameType      String   @map("game_type")
+  status        String   @default("lobby")
+  mode          String
+  seed          Int
+  stateSnapshot Json     @default("{}") @map("state_snapshot")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId])
+  @@map("game_rooms")
+}
+
+model GamePlayer {
+  id            String  @id @db.Uuid
+  tenantId      String  @map("tenant_id") @db.Uuid
+  roomId        String  @map("room_id") @db.Uuid
+  participantId String  @map("participant_id") @db.Uuid
+  tableId       String  @map("table_id") @db.Uuid
+  score         Int     @default(0)
+  result        String?
+
+  @@index([tenantId])
+  @@index([roomId])
+  @@map("game_players")
+}
+
+model Leaderboard {
+  id               String @id @db.Uuid
+  tenantId         String @map("tenant_id") @db.Uuid
+  venueId          String @map("venue_id") @db.Uuid
+  gameType         String @map("game_type")
+  period           String
+  participantLabel String @map("participant_label")
+  score            Int
+
+  @@index([tenantId])
+  @@index([venueId, gameType, period])
+  @@map("leaderboards")
+}
+
+model Review {
+  id                   String   @id @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  venueId              String   @map("venue_id") @db.Uuid
+  sessionId            String   @unique @map("session_id") @db.Uuid
+  rating               Int
+  comment              String?
+  sharedToGoogleClicked Boolean @default(false) @map("shared_to_google_clicked")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("reviews")
+}
+
+model FeedbackPrivate {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  category  String
+  message   String
+  contactOk Boolean  @default(false) @map("contact_ok")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("feedback_private")
+}
+
+// =============================================================================
+// 6.6 Platform
+// =============================================================================
+
+model AuditLog {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorType  String   @map("actor_type")
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  ip         String?
+  ua         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  seq         BigInt    @default(autoincrement())
+  tenantId    String    @map("tenant_id") @db.Uuid
+  venueId     String    @map("venue_id") @db.Uuid
+  room        String
+  type        String
+  payload     Json
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, seq])
+  @@index([tenantId])
+  @@index([room, seq])
+  @@map("outbox_events")
+}
+
+model IdempotencyKey {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  key         String
+  scope       String
+  requestHash String   @map("request_hash")
+  statusCode  Int      @map("status_code")
+  response    Json
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+model FeatureFlag {
+  id       String  @id @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  venueId  String? @map("venue_id") @db.Uuid
+  key      String
+  enabled  Boolean @default(false)
+
+  @@unique([tenantId, venueId, key])
+  @@index([tenantId])
+  @@map("feature_flags")
+}
+
+model JobFailure {
+  id        String   @id @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  queue     String
+  jobId     String   @map("job_id")
+  error     String
+  payload   Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("job_failures")
+}

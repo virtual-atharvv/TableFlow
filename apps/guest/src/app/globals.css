@@ -1,0 +1,11 @@
+@import '@tableflow/ui/tokens.css';
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  background-color: var(--tf-color-surface);
+  color: var(--tf-color-text);
+  font-family: system-ui, -apple-system, sans-serif;
+}

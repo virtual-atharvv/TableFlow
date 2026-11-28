@@ -1,0 +1,234 @@
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import Fastify, { type FastifyInstance } from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod';
+import type pg from 'pg';
+import type { Server as SocketIOServer } from 'socket.io';
+import {
+  AppError,
+  ErrorCode,
+  toProblemDetails,
+  uuidv7,
+  type ApiEnv,
+} from '@tableflow/shared';
+import { createPgPool } from '@tableflow/db';
+import { createLogger } from './lib/logger.js';
+import { MetricsRegistry } from './lib/metrics.js';
+import { RateLimiter } from './lib/rate-limit.js';
+import { RedisManager } from './lib/redis.js';
+import { registerAuthHooks, type RouteAuthRecord } from './plugins/auth.js';
+import { registerIdempotencyHooks } from './plugins/idempotency.js';
+import { createRealtimeGateway } from './realtime/gateway.js';
+import { OutboxPublisher } from './realtime/outbox-publisher.js';
+import { registerAdminAuditRoutes } from './routes/admin-audit.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerDeviceRoutes } from './routes/devices.js';
+import { registerOpsRoutes } from './routes/ops.js';
+import { registerSyncRoutes } from './routes/sync.js';
+
+export interface BuiltApp {
+  readonly fastify: FastifyInstance;
+  readonly io: SocketIOServer;
+  readonly outboxPublisher: OutboxPublisher;
+  readonly pool: pg.Pool;
+  readonly redis: RedisManager;
+  readonly metrics: MetricsRegistry;
+  readonly routeAuthRegistry: RouteAuthRecord[];
+  close(): Promise<void>;
+}
+
+export interface BuildAppOptions {
+  readonly env: ApiEnv;
+  readonly pool?: pg.Pool;
+  readonly skipRealtime?: boolean;
+}
+
+export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
+  const { env } = options;
+  const logger = createLogger(env.LOG_LEVEL);
+  const pool = options.pool ?? createPgPool(env.DATABASE_URL);
+  const redis = new RedisManager(env.REDIS_URL, env.ALLOW_DEGRADED_REDIS, logger);
+  await redis.connect();
+
+  const metrics = new MetricsRegistry();
+  const rateLimiter = new RateLimiter(() => redis.getClient());
+  const routeAuthRegistry: RouteAuthRecord[] = [];
+
+  const fastify = Fastify({
+    logger: false,
+    bodyLimit: 100 * 1024, // §12.2: JSON body <= 100 KB
+    genReqId: (req) => {
+      const incoming = req.headers['x-correlation-id'];
+      return typeof incoming === 'string' && incoming.length > 0 ? incoming : uuidv7();
+    },
+  });
+
+  fastify.setValidatorCompiler(validatorCompiler);
+  fastify.setSerializerCompiler(serializerCompiler);
+
+  fastify.addHook('onRequest', async (request, reply) => {
+    request.correlationId = request.id;
+    reply.header('x-correlation-id', request.correlationId);
+  });
+
+  fastify.addHook('onResponse', async (request, reply) => {
+    const route = request.routeOptions.url ?? request.url;
+    metrics.recordHttpRequest(request.method, route, reply.statusCode);
+    logger.info({
+      correlationId: request.correlationId,
+      method: request.method,
+      route,
+      statusCode: reply.statusCode,
+      tenantId: request.actor?.tenantId,
+      venueId: request.actor?.venueId,
+    });
+  });
+
+  await fastify.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+      },
+    },
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: env.NODE_ENV === 'production' ? { maxAge: 31536000, preload: true } : false,
+  });
+
+  await fastify.register(cors, {
+    origin: [env.GUEST_PUBLIC_URL, env.CONSOLE_PUBLIC_URL],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
+
+  await fastify.register(cookie);
+
+  await fastify.register(swagger, {
+    openapi: {
+      info: {
+        title: 'TableFlow API',
+        description: 'Restaurant floor, kitchen, payment, and guest engagement API',
+        version: '0.1.0',
+      },
+      servers: [{ url: env.API_PUBLIC_URL }],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          deviceToken: { type: 'apiKey', in: 'header', name: 'x-device-token' },
+        },
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  if (env.NODE_ENV !== 'production') {
+    await fastify.register(swaggerUi, {
+      routePrefix: '/docs',
+      uiConfig: { docExpansion: 'list' },
+    });
+  }
+
+  registerAuthHooks(fastify, {
+    pool,
+    jwtAccessSecret: env.JWT_ACCESS_SECRET,
+    registry: routeAuthRegistry,
+  });
+  registerIdempotencyHooks(fastify, pool);
+
+  fastify.setErrorHandler((error, request, reply) => {
+    if (error instanceof AppError) {
+      const retryAfter = error.details?.['retryAfterSeconds'];
+      if (error.code === ErrorCode.RATE_LIMIT_EXCEEDED && typeof retryAfter === 'number') {
+        reply.header('Retry-After', String(retryAfter));
+      }
+      return reply
+        .code(error.httpStatus)
+        .send(toProblemDetails(error, request.url, request.correlationId));
+    }
+
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      const validationErr = new AppError({
+        code: ErrorCode.VALIDATION_ERROR,
+        httpStatus: 400,
+        message: 'Request validation failed',
+        details: { issues: error.validation },
+      });
+      return reply
+        .code(400)
+        .send(toProblemDetails(validationErr, request.url, request.correlationId));
+    }
+
+    logger.error(
+      {
+        correlationId: request.correlationId,
+        errName: error instanceof Error ? error.name : 'UnknownError',
+        errMessage: error instanceof Error ? error.message : String(error),
+      },
+      'Unhandled server error',
+    );
+    const internalErr = new AppError({
+      code: ErrorCode.INTERNAL_ERROR,
+      httpStatus: 500,
+      message: 'An unexpected error occurred',
+      retryable: true,
+    });
+    return reply
+      .code(500)
+      .send(toProblemDetails(internalErr, request.url, request.correlationId));
+  });
+
+  registerOpsRoutes(fastify, {
+    pool,
+    redis,
+    metrics,
+    allowDegradedRedis: env.ALLOW_DEGRADED_REDIS,
+  });
+  registerAuthRoutes(fastify, { pool, env, rateLimiter });
+  registerDeviceRoutes(fastify, pool);
+  registerAdminAuditRoutes(fastify, pool);
+  registerSyncRoutes(fastify, pool);
+
+  const io = await createRealtimeGateway({
+    httpServer: fastify.server,
+    env,
+    pool,
+    redisManager: redis,
+    metrics,
+    logger,
+  });
+
+  const outboxPublisher = new OutboxPublisher(pool, io, metrics, logger);
+  if (options.skipRealtime !== true) {
+    outboxPublisher.start();
+  }
+
+  return {
+    fastify,
+    io,
+    outboxPublisher,
+    pool,
+    redis,
+    metrics,
+    routeAuthRegistry,
+    async close() {
+      await outboxPublisher.stop();
+      await io.close();
+      await fastify.close();
+      await redis.close();
+      if (options.pool === undefined) {
+        await pool.end();
+      }
+    },
+  };
+}

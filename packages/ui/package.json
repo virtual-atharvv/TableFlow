@@ -1,0 +1,38 @@
+{
+  "name": "@tableflow/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./tokens.css": "./src/tokens.css"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "react": "19.0.0"
+  },
+  "devDependencies": {
+    "@tableflow/config": "workspace:*",
+    "@testing-library/jest-dom": "6.6.1",
+    "@testing-library/react": "16.2.0",
+    "@types/react": "19.0.6",
+    "@types/react-dom": "19.0.3",
+    "axe-core": "4.10.2",
+    "eslint": "9.18.0",
+    "jsdom": "26.0.0",
+    "react-dom": "19.0.0",
+    "typescript": "5.7.3",
+    "vitest": "2.1.8"
+  }
+}

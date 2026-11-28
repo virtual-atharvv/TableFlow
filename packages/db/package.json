@@ -1,0 +1,44 @@
+{
+  "name": "@tableflow/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:unit": "vitest run --exclude '**/*.integration.test.ts'",
+    "test:integration": "vitest run integration.test.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "seed": "tsx src/seed.ts",
+    "seed:scenario": "tsx src/seed-scenario.ts"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.0.2",
+    "@prisma/client": "6.2.1",
+    "@tableflow/shared": "workspace:*",
+    "pg": "8.13.1"
+  },
+  "devDependencies": {
+    "@tableflow/config": "workspace:*",
+    "@types/node": "20.17.16",
+    "@types/pg": "8.11.10",
+    "dotenv": "16.4.7",
+    "eslint": "9.18.0",
+    "prisma": "6.2.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3",
+    "vitest": "2.1.8"
+  }
+}
