@@ -257,4 +257,61 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(results.violations).toEqual([]);
   });
+
+  it('handles live assistance calls (Acknowledge & Resolve) on FloorEditor cleanly', async () => {
+    const { container } = render(
+      <ConsoleShell
+        role="waiter"
+        activePath="/floor"
+        initialTables={[
+          {
+            id: '019372a1-0000-7000-8000-000000000601',
+            code: 'T01',
+            label: 'Table 1',
+            seats: 4,
+            shape: 'rect',
+            x: 80,
+            y: 80,
+            w: 96,
+            h: 84,
+            status: 'needs_help',
+            qrKeyVersion: 1,
+            openRequestsCount: 1,
+            hasEscalatedRequest: true,
+          },
+        ]}
+        initialRequests={[
+          {
+            id: '019372a1-0000-7000-8000-000000000950',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            sessionId: '019372a1-0000-7000-8000-000000000401',
+            tableId: '019372a1-0000-7000-8000-000000000601',
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            sectionId: null,
+            type: 'water',
+            note: 'Cold water please',
+            status: 'escalated',
+            assigneeId: null,
+            createdAt: '2026-11-28T12:00:00.000Z',
+            acknowledgedAt: null,
+            resolvedAt: null,
+            ageSeconds: 210,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('ESCALATED')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }));
+    expect(screen.getByText(/ACKNOWLEDGED/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    expect(screen.queryByText(/Active Assistance Requests/)).toBeNull();
+    expect(screen.getByText(/OCCUPIED/)).toBeTruthy();
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
 });

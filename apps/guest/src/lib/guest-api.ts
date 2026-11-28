@@ -6,6 +6,8 @@ import {
   type PublicMenuResponse,
   type PublicModifierGroup,
   type PublicVenueResponse,
+  type ServiceRequestType,
+  type ServiceRequestView,
   type SessionResolveResponse,
 } from '@tableflow/shared';
 
@@ -255,4 +257,16 @@ export async function syncGuestRoomEvents(
     `/v1/sync?room=${encodeURIComponent(room)}&sinceSeq=${encodeURIComponent(String(sinceSeq))}`,
     { token },
   );
+}
+
+export async function sendServiceRequest(
+  token: string,
+  type: ServiceRequestType,
+  note: string | null,
+): Promise<ServiceRequestView & { coalesced: boolean }> {
+  return apiFetch('/v1/guest/service-requests', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ type, ...(note !== null ? { note } : {}) }),
+  });
 }

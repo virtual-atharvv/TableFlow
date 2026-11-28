@@ -269,6 +269,30 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
         return new Response(JSON.stringify({ id: orderId, status: 'cancelled' }), { status: 200 });
       }
 
+      if (url.endsWith('/v1/guest/service-requests') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000950',
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            sessionId,
+            tableId: '019372a1-0000-7000-8000-000000000601',
+            tableCode: 'T01',
+            tableLabel: 'Table T01',
+            sectionId: null,
+            type: 'water',
+            note: null,
+            status: 'open',
+            assigneeId: null,
+            createdAt: '2026-11-28T12:02:00.000Z',
+            acknowledgedAt: null,
+            resolvedAt: null,
+            ageSeconds: 0,
+            coalesced: false,
+          }),
+          { status: 201 },
+        );
+      }
+
       if (url.endsWith('/v1/guest/participant') && method === 'PATCH') {
         return new Response(JSON.stringify({ updated: true }), { status: 200 });
       }
@@ -327,6 +351,16 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
     await waitFor(() => {
       expect(screen.getByText('CANCELLED')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close cart and orders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Call waiter' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Notify Server' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Notify Server' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Server notified!/i)).toBeTruthy();
     });
   });
 });

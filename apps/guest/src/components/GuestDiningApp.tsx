@@ -7,6 +7,7 @@ import {
   translate,
   uuidv7,
   type EventEnvelope,
+  type ServiceRequestType,
   type SupportedLocale,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
@@ -23,6 +24,7 @@ import {
   removeGuestCartItem,
   resolveTableSession,
   saveStoredGuestToken,
+  sendServiceRequest,
   submitGuestOrder,
   syncGuestRoomEvents,
   updateGuestParticipant,
@@ -43,6 +45,7 @@ import {
   readOfflineValue,
   writeOfflineValue,
 } from '../lib/offline-store';
+import { CallWaiterSheet } from './CallWaiterSheet';
 import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
 import { ItemDetailSheet } from './ItemDetailSheet';
 
@@ -91,6 +94,8 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
 
   const [activeItem, setActiveItem] = useState<PublicMenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [waiterOpen, setWaiterOpen] = useState(false);
+  const [waiterStatusMsg, setWaiterStatusMsg] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiErrorPayload | null>(null);
 
   const pendingOrderIdemRef = useRef<string>(uuidv7());
@@ -279,6 +284,12 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
         ev.type.startsWith('order.')
       ) {
         void refreshCartAndSession(guestToken);
+      }
+      if (ev.type === 'service_request.acknowledged') {
+        setWaiterStatusMsg('Your server acknowledged your request and is on the way.');
+      }
+      if (ev.type === 'service_request.resolved') {
+        setWaiterStatusMsg('Assistance request resolved.');
       }
     });
 
@@ -605,7 +616,14 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             >
               {locale === 'en' ? 'हिन्दी' : 'EN'}
             </Button>
-            <Button variant="secondary">{translate(locale, 'guest.callWaiter')}</Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setWaiterOpen(true);
+              }}
+            >
+              {translate(locale, 'guest.callWaiter')}
+            </Button>
           </div>
         </header>
 
@@ -858,6 +876,23 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
           onSubmitOrder={handleSubmitOrder}
           onRemoveUnavailableAndRetry={handleRemoveUnavailableAndRetry}
           onCancelOrder={handleCancelOrder}
+        />
+      ) : null}
+
+      {waiterOpen && guestToken !== null ? (
+        <CallWaiterSheet
+          activeStatusMsg={waiterStatusMsg}
+          onClose={() => {
+            setWaiterOpen(false);
+          }}
+          onSend={async (reqType: ServiceRequestType, note: string | null) => {
+            const res = await sendServiceRequest(guestToken, reqType, note);
+            setWaiterStatusMsg(
+              res.coalesced
+                ? 'Request already open — your server has been reminded.'
+                : 'Server notified! Help is on the way.',
+            );
+          }}
         />
       ) : null}
     </div>

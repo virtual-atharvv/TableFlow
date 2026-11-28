@@ -4,6 +4,7 @@ import {
   Permission,
   type KdsTicketView,
   type Role,
+  type ServiceRequestView,
   type StaffOrderView,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
@@ -44,6 +45,7 @@ export function ConsoleShell({
   initialOrders = [],
   initialTickets = [],
   initialStations = [],
+  initialRequests = [],
   onNavigate,
 }: {
   readonly role?: Role;
@@ -54,6 +56,7 @@ export function ConsoleShell({
   readonly initialOrders?: readonly StaffOrderView[];
   readonly initialTickets?: readonly KdsTicketView[];
   readonly initialStations?: readonly KdsStationView[];
+  readonly initialRequests?: readonly ServiceRequestView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
@@ -62,6 +65,7 @@ export function ConsoleShell({
   const [tables, setTables] = useState<readonly FloorTableView[]>(initialTables);
   const [orders, setOrders] = useState<readonly StaffOrderView[]>(initialOrders);
   const [tickets, setTickets] = useState<readonly KdsTicketView[]>(initialTickets);
+  const [requests, setRequests] = useState<readonly ServiceRequestView[]>(initialRequests);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
@@ -106,6 +110,7 @@ export function ConsoleShell({
         {activePath === '/floor' && hasPermission(role, Permission.TABLE_MANAGE) ? (
           <FloorEditor
             tables={tables}
+            requests={requests}
             onMoveTable={(tableId, x, y) => {
               setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, x, y } : t)));
             }}
@@ -115,6 +120,27 @@ export function ConsoleShell({
                   t.id === tableId ? { ...t, qrKeyVersion: (t.qrKeyVersion ?? 1) + 1 } : t,
                 ),
               );
+            }}
+            onAckRequest={(reqId) => {
+              setRequests((prev) =>
+                prev.map((r) => (r.id === reqId ? { ...r, status: 'acknowledged' } : r)),
+              );
+            }}
+            onResolveRequest={(reqId) => {
+              const targetReq = requests.find((r) => r.id === reqId);
+              setRequests((prev) => prev.filter((r) => r.id !== reqId));
+              if (targetReq !== undefined) {
+                setTables((prev) =>
+                  prev.map((t) =>
+                    t.id === targetReq.tableId
+                      ? { ...t, status: 'occupied', openRequestsCount: 0 }
+                      : t,
+                  ),
+                );
+              }
+            }}
+            onUpdateTableStatus={(tableId, status) => {
+              setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, status } : t)));
             }}
           />
         ) : activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
