@@ -1,0 +1,141 @@
+import { z } from 'zod';
+import { UuidSchema } from '../id.js';
+import { RoundingPolicySchema } from '../money.js';
+import { BillStatusSchema, PaymentStatusSchema } from '../state-machines/index.js';
+
+export const SplitModeSchema = z.enum([
+  'pay_all',
+  'equal',
+  'by_item',
+  'custom',
+  'pay_for_others',
+]);
+export type SplitMode = z.infer<typeof SplitModeSchema>;
+
+export const PaymentMethodSchema = z.enum([
+  'card',
+  'apple_pay',
+  'google_pay',
+  'upi',
+  'cash',
+  'bank_transfer',
+]);
+export type PaymentMethodName = z.infer<typeof PaymentMethodSchema>;
+
+export const BillClaimRequestSchema = z.object({
+  billLineId: UuidSchema,
+  action: z.enum(['claim', 'release']),
+});
+
+export const GuestPaymentIntentCreateSchema = z.object({
+  method: PaymentMethodSchema,
+  mode: SplitModeSchema.default('pay_all'),
+  ways: z.number().int().min(2).max(20).optional(),
+  lineIds: z.array(UuidSchema).max(100).optional(),
+  targetParticipantIds: z.array(UuidSchema).max(20).optional(),
+  customAmountMinor: z.number().int().positive().optional(),
+  tipMinor: z.number().int().nonnegative().default(0),
+  billVersion: z.number().int().positive().optional(),
+});
+
+export const CashierVoidBillSchema = z.object({
+  reason: z.string().trim().min(1).max(240),
+});
+
+export const CashierReconciliationSchema = z.object({
+  venueId: UuidSchema,
+  from: z.string().datetime({ offset: true }),
+  to: z.string().datetime({ offset: true }),
+  totalsByMethod: z.array(
+    z.object({
+      method: PaymentMethodSchema,
+      capturedCount: z.number().int().nonnegative(),
+      capturedMinor: z.number().int().nonnegative(),
+      tipMinor: z.number().int().nonnegative(),
+      refundedMinor: z.number().int().nonnegative(),
+    }),
+  ),
+  expectedCashMinor: z.number().int().nonnegative(),
+  openCashPendingMinor: z.number().int().nonnegative(),
+  totalCapturedMinor: z.number().int().nonnegative(),
+  totalTipMinor: z.number().int().nonnegative(),
+  totalRefundedMinor: z.number().int().nonnegative(),
+});
+export type CashierReconciliation = z.infer<typeof CashierReconciliationSchema>;
+
+export const CashierAdjustmentCreateSchema = z.object({
+  kind: z.enum(['discount', 'comp', 'manual']),
+  amountMinor: z.number().int().positive(),
+  reason: z.string().trim().min(1).max(240),
+});
+
+export const CashierRefundCreateSchema = z.object({
+  amountMinor: z.number().int().positive(),
+  reason: z.string().trim().min(1).max(240),
+});
+
+export const BillLineViewSchema = z.object({
+  id: UuidSchema,
+  orderItemId: UuidSchema,
+  description: z.string(),
+  qty: z.number().int().positive(),
+  amountMinor: z.number().int().nonnegative(),
+  taxMinor: z.number().int().nonnegative(),
+  taxRateBps: z.number().int().nonnegative(),
+  taxInclusive: z.boolean(),
+  claimedByParticipantId: UuidSchema.nullable(),
+  claimExpiresAt: z.string().datetime({ offset: true }).nullable(),
+});
+export type BillLineView = z.infer<typeof BillLineViewSchema>;
+
+export const BillPaymentSummarySchema = z.object({
+  id: UuidSchema,
+  participantId: UuidSchema.nullable(),
+  method: PaymentMethodSchema,
+  provider: z.string(),
+  amountMinor: z.number().int().nonnegative(),
+  tipMinor: z.number().int().nonnegative(),
+  refundedMinor: z.number().int().nonnegative(),
+  status: PaymentStatusSchema,
+  createdAt: z.string().datetime({ offset: true }),
+  capturedAt: z.string().datetime({ offset: true }).nullable(),
+});
+export type BillPaymentSummary = z.infer<typeof BillPaymentSummarySchema>;
+
+export const BillViewSchema = z.object({
+  id: UuidSchema,
+  venueId: UuidSchema,
+  sessionId: UuidSchema,
+  tableCode: z.string(),
+  tableLabel: z.string(),
+  version: z.number().int().positive(),
+  currency: z.string(),
+  roundingPolicy: RoundingPolicySchema,
+  taxMode: z.enum(['inclusive', 'exclusive']),
+  serviceChargeBps: z.number().int().nonnegative(),
+  tipPresetsBps: z.array(z.number().int().nonnegative()),
+  tipDefaultBps: z.number().int().nonnegative(),
+  paymentMethodsEnabled: z.array(z.string()),
+  subtotalMinor: z.number().int().nonnegative(),
+  discountMinor: z.number().int().nonnegative(),
+  serviceChargeMinor: z.number().int().nonnegative(),
+  taxMinor: z.number().int().nonnegative(),
+  tipMinor: z.number().int().nonnegative(),
+  roundingMinor: z.number().int(),
+  totalMinor: z.number().int().nonnegative(),
+  paidMinor: z.number().int().nonnegative(),
+  balanceMinor: z.number().int().nonnegative(),
+  status: BillStatusSchema,
+  lines: z.array(BillLineViewSchema),
+  adjustments: z.array(
+    z.object({
+      id: UuidSchema,
+      kind: z.string(),
+      amountMinor: z.number().int().nonnegative(),
+      reason: z.string(),
+      createdAt: z.string().datetime({ offset: true }),
+    }),
+  ),
+  payments: z.array(BillPaymentSummarySchema),
+});
+export type BillView = z.infer<typeof BillViewSchema>;

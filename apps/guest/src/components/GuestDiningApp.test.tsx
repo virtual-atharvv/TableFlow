@@ -363,4 +363,282 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       expect(screen.getByText(/Server notified!/i)).toBeTruthy();
     });
   });
+
+  it('supports splitting bill by item, 409 version recovery, tipping, and mock checkout with zero axe violations', async () => {
+    const itemId = '019372a1-0000-7000-8000-000000000101';
+    const sessionId = '019372a1-0000-7000-8000-000000000401';
+    const participantId = '019372a1-0000-7000-8000-000000000501';
+    const billId = '019372a1-0000-7000-8000-000000000701';
+    const billLineId = '019372a1-0000-7000-8000-000000000702';
+
+    let billState = {
+      id: billId,
+      venueId: '019372a1-0000-7000-8000-000000000010',
+      sessionId,
+      tableCode: 'T01',
+      tableLabel: 'Table 1',
+      version: 1,
+      currency: 'INR',
+      roundingPolicy: 'none',
+      taxMode: 'exclusive',
+      serviceChargeBps: 0,
+      tipPresetsBps: [500, 1000],
+      tipDefaultBps: 500,
+      paymentMethodsEnabled: ['card', 'cash'],
+      subtotalMinor: 34500,
+      discountMinor: 0,
+      serviceChargeMinor: 0,
+      taxMinor: 1725,
+      tipMinor: 0,
+      roundingMinor: 0,
+      totalMinor: 36225,
+      paidMinor: 0,
+      balanceMinor: 36225,
+      status: 'open',
+      lines: [
+        {
+          id: billLineId,
+          orderItemId: '019372a1-0000-7000-8000-000000000801',
+          description: 'Smoked Paneer Tikka',
+          qty: 1,
+          amountMinor: 34500,
+          taxMinor: 1725,
+          taxRateBps: 500,
+          taxInclusive: false,
+          claimedByParticipantId: null as string | null,
+          claimExpiresAt: null as string | null,
+        },
+      ],
+      adjustments: [],
+      payments: [],
+    };
+    let intentAttempts = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.includes('/v1/public/venues/spiceco/menu')) {
+        return new Response(
+          JSON.stringify({
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            slug: 'spiceco',
+            locale: 'en',
+            currency: 'INR',
+            generatedAt: '2026-11-28T12:00:00.000Z',
+            menus: [
+              {
+                id: '019372a1-0000-7000-8000-000000000020',
+                name: 'All Day Dining',
+                categories: [
+                  {
+                    id: '019372a1-0000-7000-8000-000000000030',
+                    name: 'Starters',
+                    icon: null,
+                    items: [
+                      {
+                        id: itemId,
+                        categoryId: '019372a1-0000-7000-8000-000000000030',
+                        sku: 'ST-01',
+                        name: 'Smoked Paneer Tikka',
+                        description: 'Char-grilled cottage cheese.',
+                        basePriceMinor: 34500,
+                        currency: 'INR',
+                        prepTimeS: 600,
+                        spiceLevel: 2,
+                        calories: 380,
+                        dietary: { vegetarian: true, vegan: false, halal: false, kosher: false, glutenFree: true },
+                        requiresAgeCheck: false,
+                        isAvailable: true,
+                        maxPerOrder: 10,
+                        badges: ['popular'],
+                        imageUrl: null,
+                        allergens: [],
+                        variants: [],
+                        modifierGroupIds: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            modifierGroups: [],
+            deals: [],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/public/venues/spiceco')) {
+        return new Response(
+          JSON.stringify({
+            id: '019372a1-0000-7000-8000-000000000010',
+            slug: 'spiceco',
+            name: 'Spice & Co. — Hazratganj',
+            currency: 'INR',
+            defaultLocale: 'en',
+            supportedLocales: ['en'],
+            brandTheme: {},
+            features: { splitBill: true, tipping: true },
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/sessions/resolve')) {
+        return new Response(
+          JSON.stringify({
+            status: 'joined',
+            sessionId,
+            participantId,
+            venueId: '019372a1-0000-7000-8000-000000000010',
+            tableId: '019372a1-0000-7000-8000-000000000601',
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            displayName: 'Guest 1',
+            guestToken: 'tok-p7-1',
+            geofenceWarning: false,
+            joinMode: 'open',
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/session')) {
+        return new Response(
+          JSON.stringify({
+            session: { id: sessionId, code: '4821', tableCode: 'T01', tableLabel: 'Table 1', status: 'ordering', version: 1 },
+            currentParticipantId: participantId,
+            participants: [{ id: participantId, display_name: 'Guest 1', is_host: true, excluded_allergens: [] }],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/cart')) {
+        return new Response(
+          JSON.stringify({
+            cartId: '019372a1-0000-7000-8000-000000000301',
+            version: 1,
+            currency: 'INR',
+            items: [],
+            pricing: { subtotalMinor: 0, taxMinor: 0, totalMinor: 0 },
+            orders: [],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v1/guest/bill') && method === 'GET') {
+        return new Response(JSON.stringify(billState), { status: 200 });
+      }
+
+      if (url.endsWith('/v1/guest/bill/claim') && method === 'POST') {
+        billState = {
+          ...billState,
+          lines: billState.lines.map((l) => ({
+            ...l,
+            claimedByParticipantId: participantId,
+            claimExpiresAt: '2026-11-28T13:00:00.000Z',
+          })),
+        };
+        return new Response(JSON.stringify(billState), { status: 200 });
+      }
+
+      if (url.endsWith('/v1/guest/bill/payments/intent') && method === 'POST') {
+        intentAttempts += 1;
+        if (intentAttempts === 1) {
+          billState = { ...billState, version: 2 };
+          return new Response(
+            JSON.stringify({
+              code: 'CONFLICT_VERSION_MISMATCH',
+              detail: 'Bill updated; review latest total',
+              details: { bill: billState },
+            }),
+            { status: 409 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            payment: {
+              id: '019372a1-0000-7000-8000-000000000991',
+              billId,
+              method: 'card',
+              provider: 'mock',
+              providerRef: 'mock_pi_123',
+              amountMinor: 36225,
+              tipMinor: 1811,
+              status: 'pending',
+              clientSecret: 'mock_secret',
+            },
+            bill: billState,
+          }),
+          { status: 201 },
+        );
+      }
+
+      if (url.endsWith('/v1/webhooks/mock') && method === 'POST') {
+        billState = {
+          ...billState,
+          tipMinor: 1811,
+          totalMinor: 38036,
+          paidMinor: 38036,
+          balanceMinor: 0,
+          status: 'paid',
+        };
+        return new Response(JSON.stringify({ received: true, duplicate: false, ignored: false, status: 'captured' }), {
+          status: 200,
+        });
+      }
+
+      if (url.includes('/v1/sync')) {
+        return new Response(JSON.stringify({ room: `session:${sessionId}`, events: [] }), { status: 200 });
+      }
+
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(
+      <GuestDiningApp venueSlug="spiceco" tableCode="T01" qrSig="valid-qr-signature" />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Pay / Split Bill' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pay / Split Bill' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Bill & Split · Table 1/)).toBeTruthy();
+    });
+
+    // Claim item in By Item mode
+    fireEvent.click(screen.getByRole('button', { name: 'By Item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Claim' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Release' })).toBeTruthy();
+    });
+
+    // First Pay click triggers 409 recovery cleanly -> version updates to v2
+    fireEvent.click(screen.getByRole('button', { name: /^Pay ₹/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/Bill updated; review latest total/i)).toBeTruthy();
+      expect(screen.getByText(/v2/)).toBeTruthy();
+    });
+
+    // Retry on updated bill v2 -> creates pending mock payment -> confirm mock checkout
+    fireEvent.click(screen.getByRole('button', { name: /^Pay ₹/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Confirm Mock Card Checkout/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Mock Card Checkout/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Bill settled in full!/i)).toBeTruthy();
+    });
+
+    const axeResults = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(axeResults.violations).toEqual([]);
+  });
 });

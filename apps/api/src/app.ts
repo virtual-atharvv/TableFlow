@@ -20,6 +20,7 @@ import {
   type ApiEnv,
 } from '@tableflow/shared';
 import { createPgPool } from '@tableflow/db';
+import { createPaymentProviderRegistry, type PaymentProviderRegistry } from '@tableflow/payments';
 import { createLogger } from './lib/logger.js';
 import { MetricsRegistry } from './lib/metrics.js';
 import { RateLimiter } from './lib/rate-limit.js';
@@ -32,6 +33,7 @@ import { registerAdminAuditRoutes } from './routes/admin-audit.js';
 import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
 import { registerAdminFloorRoutes } from './routes/admin-floor.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBillingRoutes } from './routes/billing.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerGuestOrderingRoutes } from './routes/guest-ordering.js';
 import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
@@ -49,6 +51,7 @@ export interface BuiltApp {
   readonly pool: pg.Pool;
   readonly redis: RedisManager;
   readonly metrics: MetricsRegistry;
+  readonly paymentRegistry: PaymentProviderRegistry;
   readonly routeAuthRegistry: RouteAuthRecord[];
   close(): Promise<void>;
 }
@@ -198,6 +201,15 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
       .send(toProblemDetails(internalErr, request.url, request.correlationId));
   });
 
+  const paymentRegistry = createPaymentProviderRegistry({
+    defaultProvider: env.PAYMENT_PROVIDER_DEFAULT,
+    stripeSecretKey: env.STRIPE_SECRET_KEY,
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
+    razorpayKeyId: env.RAZORPAY_KEY_ID,
+    razorpayKeySecret: env.RAZORPAY_KEY_SECRET,
+    razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+  });
+
   registerOpsRoutes(fastify, {
     pool,
     redis,
@@ -215,6 +227,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerStaffOrderRoutes(fastify, pool);
   registerKdsRoutes(fastify, pool);
   registerServiceRequestRoutes(fastify, pool);
+  registerBillingRoutes(fastify, { pool, env, paymentRegistry, rateLimiter });
   registerSyncRoutes(fastify, pool);
 
   const io = await createRealtimeGateway({
@@ -238,6 +251,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     pool,
     redis,
     metrics,
+    paymentRegistry,
     routeAuthRegistry,
     async close() {
       await outboxPublisher.stop();

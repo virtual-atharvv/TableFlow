@@ -6831,6 +6831,3338 @@
         }
       }
     },
+    "/v1/guest/bill": {
+      "get": {
+        "summary": "Load and synchronize current session bill, claims, and payment statuses",
+        "tags": [
+          "guest-billing"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guest/bill/claim": {
+      "post": {
+        "summary": "Claim or release a bill line for split-by-item (120s TTL lock)",
+        "tags": [
+          "guest-billing"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "billLineId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "claim",
+                      "release"
+                    ]
+                  }
+                },
+                "required": [
+                  "billLineId",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guest/bill/payments/intent": {
+      "post": {
+        "summary": "Create server-authoritative split payment intent (idempotent via Idempotency-Key)",
+        "tags": [
+          "guest-billing"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "card",
+                      "apple_pay",
+                      "google_pay",
+                      "upi",
+                      "cash",
+                      "bank_transfer"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "pay_all",
+                      "equal",
+                      "by_item",
+                      "custom",
+                      "pay_for_others"
+                    ],
+                    "default": "pay_all"
+                  },
+                  "ways": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 20
+                  },
+                  "lineIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "maxItems": 100
+                  },
+                  "targetParticipantIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "maxItems": 20
+                  },
+                  "customAmountMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "minimum": 0
+                  },
+                  "tipMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 0
+                  },
+                  "billVersion": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "method"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payment": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "billId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "method": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "providerRef": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "amountMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tipMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "clientSecret": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "billId",
+                        "method",
+                        "provider",
+                        "providerRef",
+                        "amountMinor",
+                        "tipMinor",
+                        "status",
+                        "clientSecret"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "bill": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "venueId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "tableCode": {
+                          "type": "string"
+                        },
+                        "tableLabel": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": true,
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "roundingPolicy": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "nearest_5",
+                            "nearest_10",
+                            "nearest_unit"
+                          ]
+                        },
+                        "taxMode": {
+                          "type": "string",
+                          "enum": [
+                            "inclusive",
+                            "exclusive"
+                          ]
+                        },
+                        "serviceChargeBps": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tipPresetsBps": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "tipDefaultBps": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "paymentMethodsEnabled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "subtotalMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "discountMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "serviceChargeMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "taxMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tipMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "roundingMinor": {
+                          "type": "integer"
+                        },
+                        "totalMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "paidMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "balanceMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "partially_paid",
+                            "paid",
+                            "void"
+                          ]
+                        },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "orderItemId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "qty": {
+                                "type": "integer",
+                                "exclusiveMinimum": true,
+                                "minimum": 0
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxRateBps": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxInclusive": {
+                                "type": "boolean"
+                              },
+                              "claimedByParticipantId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "nullable": true
+                              },
+                              "claimExpiresAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "orderItemId",
+                              "description",
+                              "qty",
+                              "amountMinor",
+                              "taxMinor",
+                              "taxRateBps",
+                              "taxInclusive",
+                              "claimedByParticipantId",
+                              "claimExpiresAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "adjustments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "amountMinor",
+                              "reason",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "payments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "participantId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "nullable": true
+                              },
+                              "method": {
+                                "type": "string",
+                                "enum": [
+                                  "card",
+                                  "apple_pay",
+                                  "google_pay",
+                                  "upi",
+                                  "cash",
+                                  "bank_transfer"
+                                ]
+                              },
+                              "provider": {
+                                "type": "string"
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "tipMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "refundedMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "initiated",
+                                  "pending",
+                                  "authorized",
+                                  "awaiting_cash",
+                                  "awaiting_transfer",
+                                  "captured",
+                                  "partially_refunded",
+                                  "refunded",
+                                  "failed",
+                                  "cancelled",
+                                  "expired"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "capturedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "participantId",
+                              "method",
+                              "provider",
+                              "amountMinor",
+                              "tipMinor",
+                              "refundedMinor",
+                              "status",
+                              "createdAt",
+                              "capturedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "venueId",
+                        "sessionId",
+                        "tableCode",
+                        "tableLabel",
+                        "version",
+                        "currency",
+                        "roundingPolicy",
+                        "taxMode",
+                        "serviceChargeBps",
+                        "tipPresetsBps",
+                        "tipDefaultBps",
+                        "paymentMethodsEnabled",
+                        "subtotalMinor",
+                        "discountMinor",
+                        "serviceChargeMinor",
+                        "taxMinor",
+                        "tipMinor",
+                        "roundingMinor",
+                        "totalMinor",
+                        "paidMinor",
+                        "balanceMinor",
+                        "status",
+                        "lines",
+                        "adjustments",
+                        "payments"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "payment",
+                    "bill"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guest/payments/{id}": {
+      "get": {
+        "summary": "Check guest payment status",
+        "tags": [
+          "guest-billing"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "billId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "capturedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "billId",
+                    "method",
+                    "provider",
+                    "amountMinor",
+                    "tipMinor",
+                    "status",
+                    "capturedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bills": {
+      "get": {
+        "summary": "List venue bills (optionally filtered by status)",
+        "tags": [
+          "cashier"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "venueId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "partially_paid",
+                "paid",
+                "void"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "venueId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "sessionId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "tableCode": {
+                            "type": "string"
+                          },
+                          "tableLabel": {
+                            "type": "string"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "totalMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "paidMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "balanceMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "openCashPendingCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "venueId",
+                          "sessionId",
+                          "tableCode",
+                          "tableLabel",
+                          "currency",
+                          "totalMinor",
+                          "paidMinor",
+                          "balanceMinor",
+                          "status",
+                          "openCashPendingCount",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bills/{id}": {
+      "get": {
+        "summary": "Load detailed bill with line items, adjustments, and payments",
+        "tags": [
+          "cashier"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cashier/payments/{id}/capture-cash": {
+      "post": {
+        "summary": "Confirm receipt of awaiting_cash or awaiting_transfer payment",
+        "tags": [
+          "cashier"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cashier/bills/{id}/adjust": {
+      "post": {
+        "summary": "Apply discount, comp, or manual adjustment to a bill",
+        "tags": [
+          "cashier"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "discount",
+                      "comp",
+                      "manual"
+                    ]
+                  },
+                  "amountMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amountMinor",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cashier/bills/{id}/void": {
+      "post": {
+        "summary": "Void an unpaid bill (manager/owner only)",
+        "tags": [
+          "cashier"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "tableCode": {
+                      "type": "string"
+                    },
+                    "tableLabel": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "roundingPolicy": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "nearest_5",
+                        "nearest_10",
+                        "nearest_unit"
+                      ]
+                    },
+                    "taxMode": {
+                      "type": "string",
+                      "enum": [
+                        "inclusive",
+                        "exclusive"
+                      ]
+                    },
+                    "serviceChargeBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipPresetsBps": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "tipDefaultBps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paymentMethodsEnabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "subtotalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "discountMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "serviceChargeMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "roundingMinor": {
+                      "type": "integer"
+                    },
+                    "totalMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanceMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "partially_paid",
+                        "paid",
+                        "void"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "orderItemId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "integer",
+                            "exclusiveMinimum": true,
+                            "minimum": 0
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxRateBps": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taxInclusive": {
+                            "type": "boolean"
+                          },
+                          "claimedByParticipantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "claimExpiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "orderItemId",
+                          "description",
+                          "qty",
+                          "amountMinor",
+                          "taxMinor",
+                          "taxRateBps",
+                          "taxInclusive",
+                          "claimedByParticipantId",
+                          "claimExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "amountMinor",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "participantId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "nullable": true
+                          },
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "amountMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "initiated",
+                              "pending",
+                              "authorized",
+                              "awaiting_cash",
+                              "awaiting_transfer",
+                              "captured",
+                              "partially_refunded",
+                              "refunded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "capturedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "participantId",
+                          "method",
+                          "provider",
+                          "amountMinor",
+                          "tipMinor",
+                          "refundedMinor",
+                          "status",
+                          "createdAt",
+                          "capturedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "sessionId",
+                    "tableCode",
+                    "tableLabel",
+                    "version",
+                    "currency",
+                    "roundingPolicy",
+                    "taxMode",
+                    "serviceChargeBps",
+                    "tipPresetsBps",
+                    "tipDefaultBps",
+                    "paymentMethodsEnabled",
+                    "subtotalMinor",
+                    "discountMinor",
+                    "serviceChargeMinor",
+                    "taxMinor",
+                    "tipMinor",
+                    "roundingMinor",
+                    "totalMinor",
+                    "paidMinor",
+                    "balanceMinor",
+                    "status",
+                    "lines",
+                    "adjustments",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cashier/payments/{id}/refund": {
+      "post": {
+        "summary": "Issue full or partial refund for a captured payment (manager/owner only)",
+        "tags": [
+          "cashier"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refundId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "paymentId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "paymentStatus": {
+                      "type": "string"
+                    },
+                    "bill": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "venueId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "tableCode": {
+                          "type": "string"
+                        },
+                        "tableLabel": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": true,
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "roundingPolicy": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "nearest_5",
+                            "nearest_10",
+                            "nearest_unit"
+                          ]
+                        },
+                        "taxMode": {
+                          "type": "string",
+                          "enum": [
+                            "inclusive",
+                            "exclusive"
+                          ]
+                        },
+                        "serviceChargeBps": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tipPresetsBps": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "tipDefaultBps": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "paymentMethodsEnabled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "subtotalMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "discountMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "serviceChargeMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "taxMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tipMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "roundingMinor": {
+                          "type": "integer"
+                        },
+                        "totalMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "paidMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "balanceMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "partially_paid",
+                            "paid",
+                            "void"
+                          ]
+                        },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "orderItemId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "qty": {
+                                "type": "integer",
+                                "exclusiveMinimum": true,
+                                "minimum": 0
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxRateBps": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "taxInclusive": {
+                                "type": "boolean"
+                              },
+                              "claimedByParticipantId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "nullable": true
+                              },
+                              "claimExpiresAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "orderItemId",
+                              "description",
+                              "qty",
+                              "amountMinor",
+                              "taxMinor",
+                              "taxRateBps",
+                              "taxInclusive",
+                              "claimedByParticipantId",
+                              "claimExpiresAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "adjustments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "amountMinor",
+                              "reason",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "payments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "participantId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "nullable": true
+                              },
+                              "method": {
+                                "type": "string",
+                                "enum": [
+                                  "card",
+                                  "apple_pay",
+                                  "google_pay",
+                                  "upi",
+                                  "cash",
+                                  "bank_transfer"
+                                ]
+                              },
+                              "provider": {
+                                "type": "string"
+                              },
+                              "amountMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "tipMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "refundedMinor": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "initiated",
+                                  "pending",
+                                  "authorized",
+                                  "awaiting_cash",
+                                  "awaiting_transfer",
+                                  "captured",
+                                  "partially_refunded",
+                                  "refunded",
+                                  "failed",
+                                  "cancelled",
+                                  "expired"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "capturedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "participantId",
+                              "method",
+                              "provider",
+                              "amountMinor",
+                              "tipMinor",
+                              "refundedMinor",
+                              "status",
+                              "createdAt",
+                              "capturedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "venueId",
+                        "sessionId",
+                        "tableCode",
+                        "tableLabel",
+                        "version",
+                        "currency",
+                        "roundingPolicy",
+                        "taxMode",
+                        "serviceChargeBps",
+                        "tipPresetsBps",
+                        "tipDefaultBps",
+                        "paymentMethodsEnabled",
+                        "subtotalMinor",
+                        "discountMinor",
+                        "serviceChargeMinor",
+                        "taxMinor",
+                        "tipMinor",
+                        "roundingMinor",
+                        "totalMinor",
+                        "paidMinor",
+                        "balanceMinor",
+                        "status",
+                        "lines",
+                        "adjustments",
+                        "payments"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "refundId",
+                    "paymentId",
+                    "amountMinor",
+                    "paymentStatus",
+                    "bill"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cashier/reconciliation": {
+      "get": {
+        "summary": "Cash & payment method end-of-day reconciliation summary",
+        "tags": [
+          "cashier"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "venueId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 720,
+              "default": 24
+            },
+            "in": "query",
+            "name": "hours",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "totalsByMethod": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "method": {
+                            "type": "string",
+                            "enum": [
+                              "card",
+                              "apple_pay",
+                              "google_pay",
+                              "upi",
+                              "cash",
+                              "bank_transfer"
+                            ]
+                          },
+                          "capturedCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "capturedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tipMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "refundedMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "method",
+                          "capturedCount",
+                          "capturedMinor",
+                          "tipMinor",
+                          "refundedMinor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "expectedCashMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "openCashPendingMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalCapturedMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalTipMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalRefundedMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "venueId",
+                    "from",
+                    "to",
+                    "totalsByMethod",
+                    "expectedCashMinor",
+                    "openCashPendingMinor",
+                    "totalCapturedMinor",
+                    "totalTipMinor",
+                    "totalRefundedMinor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sync": {
       "get": {
         "summary": "Resync missed room events since sequence number",
@@ -6964,6 +10296,62 @@
                   "required": [
                     "room",
                     "events"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{provider}": {
+      "post": {
+        "summary": "Verified payment provider webhook handler (raw body HMAC + idempotent dedupe)",
+        "tags": [
+          "webhooks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mock",
+                "stripe",
+                "razorpay"
+              ]
+            },
+            "in": "path",
+            "name": "provider",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    },
+                    "ignored": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "received",
+                    "duplicate",
+                    "ignored",
+                    "status"
                   ],
                   "additionalProperties": false
                 }

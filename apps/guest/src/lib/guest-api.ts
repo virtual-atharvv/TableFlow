@@ -1,7 +1,9 @@
 import {
+  type BillView,
   type EventEnvelope,
   type GuestCartStateResponse,
   type OrderSummary,
+  type PaymentMethodName,
   type PublicMenuItem,
   type PublicMenuResponse,
   type PublicModifierGroup,
@@ -9,11 +11,12 @@ import {
   type ServiceRequestType,
   type ServiceRequestView,
   type SessionResolveResponse,
+  type SplitMode,
 } from '@tableflow/shared';
 
 export type PublicVenue = PublicVenueResponse;
 export type PublicMenu = PublicMenuResponse;
-export type { PublicMenuItem, PublicModifierGroup };
+export type { BillView, PaymentMethodName, PublicMenuItem, PublicModifierGroup, SplitMode };
 export type SessionResolveResult = SessionResolveResponse;
 export type GuestCartState = GuestCartStateResponse;
 
@@ -26,6 +29,7 @@ export interface ApiErrorPayload {
     readonly availableCartItemIds?: readonly string[];
     readonly code?: string;
     readonly retryAfterSeconds?: number;
+    readonly bill?: BillView;
   };
 }
 
@@ -268,5 +272,72 @@ export async function sendServiceRequest(
     method: 'POST',
     token,
     body: JSON.stringify({ type, ...(note !== null ? { note } : {}) }),
+  });
+}
+
+export async function fetchGuestBill(token: string): Promise<BillView> {
+  return apiFetch('/v1/guest/bill', { token });
+}
+
+export async function claimGuestBillLine(
+  token: string,
+  billLineId: string,
+  action: 'claim' | 'release',
+): Promise<BillView> {
+  return apiFetch('/v1/guest/bill/claim', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ billLineId, action }),
+  });
+}
+
+export interface GuestPaymentIntentResult {
+  readonly payment: {
+    readonly id: string;
+    readonly billId: string;
+    readonly method: string;
+    readonly provider: string;
+    readonly providerRef: string | null;
+    readonly amountMinor: number;
+    readonly tipMinor: number;
+    readonly status: string;
+    readonly clientSecret: string | null;
+  };
+  readonly bill: BillView;
+}
+
+export async function createGuestPaymentIntent(
+  token: string,
+  input: {
+    readonly method: PaymentMethodName;
+    readonly mode: SplitMode;
+    readonly ways?: number;
+    readonly lineIds?: readonly string[];
+    readonly customAmountMinor?: number;
+    readonly tipMinor: number;
+    readonly billVersion: number;
+  },
+  idempotencyKey: string,
+): Promise<GuestPaymentIntentResult> {
+  return apiFetch('/v1/guest/bill/payments/intent', {
+    method: 'POST',
+    token,
+    headers: { 'idempotency-key': idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function simulateMockWebhookCapture(
+  providerRef: string,
+  eventId: string,
+): Promise<{ received: boolean; duplicate: boolean; status: string }> {
+  return apiFetch('/v1/webhooks/mock', {
+    method: 'POST',
+    body: JSON.stringify({
+      eventId,
+      type: 'payment.captured',
+      providerRef,
+      status: 'captured',
+    }),
   });
 }

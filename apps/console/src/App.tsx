@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   hasPermission,
   Permission,
+  type BillView,
   type KdsTicketView,
   type Role,
   type ServiceRequestView,
@@ -14,6 +15,7 @@ import {
   type AdminCatalogCategory,
   type AdminCatalogItem,
 } from './components/AdminMenuManager.js';
+import { CashierView, type CashierBillSummary } from './components/CashierView.js';
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
 import { KdsBoard, type KdsStationView } from './components/KdsBoard.js';
 import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
@@ -46,6 +48,8 @@ export function ConsoleShell({
   initialTickets = [],
   initialStations = [],
   initialRequests = [],
+  initialBills = [],
+  initialSelectedBill = null,
   onNavigate,
 }: {
   readonly role?: Role;
@@ -57,6 +61,8 @@ export function ConsoleShell({
   readonly initialTickets?: readonly KdsTicketView[];
   readonly initialStations?: readonly KdsStationView[];
   readonly initialRequests?: readonly ServiceRequestView[];
+  readonly initialBills?: readonly CashierBillSummary[];
+  readonly initialSelectedBill?: BillView | null;
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
   const navItems = getVisibleNavItems(role);
@@ -66,6 +72,8 @@ export function ConsoleShell({
   const [orders, setOrders] = useState<readonly StaffOrderView[]>(initialOrders);
   const [tickets, setTickets] = useState<readonly KdsTicketView[]>(initialTickets);
   const [requests, setRequests] = useState<readonly ServiceRequestView[]>(initialRequests);
+  const [bills, setBills] = useState<readonly CashierBillSummary[]>(initialBills);
+  const [selectedBill, setSelectedBill] = useState<BillView | null>(initialSelectedBill);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
@@ -254,6 +262,115 @@ export function ConsoleShell({
                   ),
                 })),
               );
+            }}
+          />
+        ) : activePath === '/cashier' && hasPermission(role, Permission.BILL_VIEW) ? (
+          <CashierView
+            role={role}
+            bills={bills}
+            selectedBill={selectedBill}
+            onCaptureCash={(paymentId) => {
+              setSelectedBill((prev) => {
+                if (prev === null) {
+                  return null;
+                }
+                const target = prev.payments.find((p) => p.id === paymentId);
+                if (target === undefined) {
+                  return prev;
+                }
+                const nextPaid = prev.paidMinor + target.amountMinor + target.tipMinor;
+                const nextBal = Math.max(0, prev.totalMinor - nextPaid);
+                const updated: BillView = {
+                  ...prev,
+                  paidMinor: nextPaid,
+                  balanceMinor: nextBal,
+                  status: nextBal === 0 ? 'paid' : 'partially_paid',
+                  payments: prev.payments.map((p) =>
+                    p.id === paymentId ? { ...p, status: 'captured' } : p,
+                  ),
+                };
+                setBills((bs) =>
+                  bs.map((b) =>
+                    b.id === updated.id
+                      ? {
+                          ...b,
+                          paidMinor: updated.paidMinor,
+                          balanceMinor: updated.balanceMinor,
+                          status: updated.status,
+                          openCashPendingCount: 0,
+                        }
+                      : b,
+                  ),
+                );
+                return updated;
+              });
+            }}
+            onAdjustBill={(billId, kind, amountMinor, reason) => {
+              setSelectedBill((prev) => {
+                if (prev === null || prev.id !== billId) {
+                  return prev;
+                }
+                const nextDisc = prev.discountMinor + amountMinor;
+                const nextTotal = Math.max(prev.paidMinor, prev.totalMinor - amountMinor);
+                const nextBal = Math.max(0, nextTotal - prev.paidMinor);
+                const updated: BillView = {
+                  ...prev,
+                  discountMinor: nextDisc,
+                  totalMinor: nextTotal,
+                  balanceMinor: nextBal,
+                  adjustments: [
+                    ...prev.adjustments,
+                    {
+                      id: `adj-${prev.adjustments.length + 1}`,
+                      kind,
+                      amountMinor,
+                      reason,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                };
+                setBills((bs) =>
+                  bs.map((b) =>
+                    b.id === billId
+                      ? { ...b, totalMinor: updated.totalMinor, balanceMinor: updated.balanceMinor }
+                      : b,
+                  ),
+                );
+                return updated;
+              });
+            }}
+            onRefundPayment={(paymentId, amountMinor) => {
+              setSelectedBill((prev) => {
+                if (prev === null) {
+                  return null;
+                }
+                const nextPaid = Math.max(0, prev.paidMinor - amountMinor);
+                const nextBal = Math.max(0, prev.totalMinor - nextPaid);
+                const updated: BillView = {
+                  ...prev,
+                  paidMinor: nextPaid,
+                  balanceMinor: nextBal,
+                  status: nextPaid === 0 ? 'open' : 'partially_paid',
+                  payments: prev.payments.map((p) =>
+                    p.id === paymentId
+                      ? { ...p, status: 'refunded', refundedMinor: p.refundedMinor + amountMinor }
+                      : p,
+                  ),
+                };
+                setBills((bs) =>
+                  bs.map((b) =>
+                    b.id === updated.id
+                      ? {
+                          ...b,
+                          paidMinor: updated.paidMinor,
+                          balanceMinor: updated.balanceMinor,
+                          status: updated.status,
+                        }
+                      : b,
+                  ),
+                );
+                return updated;
+              });
             }}
           />
         ) : (

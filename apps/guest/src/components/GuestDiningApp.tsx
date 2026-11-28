@@ -6,14 +6,20 @@ import {
   formatMinorCurrency,
   translate,
   uuidv7,
+  type BillView,
   type EventEnvelope,
+  type PaymentMethodName,
   type ServiceRequestType,
+  type SplitMode,
   type SupportedLocale,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import {
   cancelGuestOrder,
+  claimGuestBillLine,
+  createGuestPaymentIntent,
   createHostJoinRequest,
+  fetchGuestBill,
   fetchGuestCartState,
   fetchGuestSessionSnapshot,
   fetchPublicMenu,
@@ -25,6 +31,7 @@ import {
   resolveTableSession,
   saveStoredGuestToken,
   sendServiceRequest,
+  simulateMockWebhookCapture,
   submitGuestOrder,
   syncGuestRoomEvents,
   updateGuestParticipant,
@@ -45,6 +52,7 @@ import {
   readOfflineValue,
   writeOfflineValue,
 } from '../lib/offline-store';
+import { BillAndPaySheet } from './BillAndPaySheet';
 import { CallWaiterSheet } from './CallWaiterSheet';
 import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
 import { ItemDetailSheet } from './ItemDetailSheet';
@@ -94,25 +102,41 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
 
   const [activeItem, setActiveItem] = useState<PublicMenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [billOpen, setBillOpen] = useState(false);
+  const [bill, setBill] = useState<BillView | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [waiterStatusMsg, setWaiterStatusMsg] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiErrorPayload | null>(null);
 
   const pendingOrderIdemRef = useRef<string>(uuidv7());
+  const pendingPayIdemRef = useRef<string>(uuidv7());
   const lastSeqRef = useRef<Record<string, number>>({});
 
-  const refreshCartAndSession = useCallback(async (token: string) => {
-    const [nextSnap, nextCart] = await Promise.all([
-      fetchGuestSessionSnapshot(token),
-      fetchGuestCartState(token),
-    ]);
-    setSessionSnap(nextSnap);
-    setCart(nextCart);
-    const me = nextSnap.participants.find((p) => p.id === nextSnap.currentParticipantId);
-    if (me !== undefined) {
-      setExcludedAllergens([...me.excluded_allergens]);
+  const refreshBill = useCallback(async (token: string) => {
+    try {
+      const nextBill = await fetchGuestBill(token);
+      setBill(nextBill);
+    } catch {
+      // ignore if bill endpoint unavailable in legacy mocks
     }
   }, []);
+
+  const refreshCartAndSession = useCallback(
+    async (token: string) => {
+      const [nextSnap, nextCart] = await Promise.all([
+        fetchGuestSessionSnapshot(token),
+        fetchGuestCartState(token),
+      ]);
+      setSessionSnap(nextSnap);
+      setCart(nextCart);
+      const me = nextSnap.participants.find((p) => p.id === nextSnap.currentParticipantId);
+      if (me !== undefined) {
+        setExcludedAllergens([...me.excluded_allergens]);
+      }
+      await refreshBill(token);
+    },
+    [refreshBill],
+  );
 
   const hydrateCatalog = useCallback(
     async (slug: string, lang: SupportedLocale) => {
@@ -281,7 +305,10 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
       }
       if (
         ev.type === 'cart.updated' ||
-        ev.type.startsWith('order.')
+        ev.type.startsWith('order.') ||
+        ev.type.startsWith('bill.') ||
+        ev.type.startsWith('payment.') ||
+        ev.type === 'session.closed'
       ) {
         void refreshCartAndSession(guestToken);
       }
@@ -847,11 +874,67 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
               · {formatMinorCurrency(cart.pricing.totalMinor, cart.currency)}
               {cart.orders.length > 0 ? ` · ${cart.orders.length} active order(s)` : ''}
             </div>
-            <Button variant="primary" onClick={() => { setCartOpen(true); }}>
-              View Cart & Orders
-            </Button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (guestToken !== null) {
+                    void refreshBill(guestToken);
+                  }
+                  setBillOpen(true);
+                }}
+              >
+                Pay / Split Bill
+              </Button>
+              <Button variant="primary" onClick={() => { setCartOpen(true); }}>
+                View Cart & Orders
+              </Button>
+            </div>
           </div>
         </div>
+      ) : null}
+
+      {billOpen && bill !== null && sessionSnap !== null && guestToken !== null ? (
+        <BillAndPaySheet
+          bill={bill}
+          currentParticipantId={sessionSnap.currentParticipantId}
+          onClose={() => {
+            setBillOpen(false);
+          }}
+          onToggleClaim={async (billLineId, action) => {
+            const updated = await claimGuestBillLine(guestToken, billLineId, action);
+            setBill(updated);
+          }}
+          onCreatePaymentIntent={async (input: {
+            readonly method: PaymentMethodName;
+            readonly mode: SplitMode;
+            readonly ways?: number;
+            readonly lineIds?: readonly string[];
+            readonly customAmountMinor?: number;
+            readonly tipMinor: number;
+            readonly billVersion: number;
+          }) => {
+            try {
+              const res = await createGuestPaymentIntent(guestToken, input, pendingPayIdemRef.current);
+              pendingPayIdemRef.current = uuidv7();
+              setBill(res.bill);
+              return res;
+            } catch (err) {
+              if (
+                err instanceof GuestApiError &&
+                err.payload.status === 409 &&
+                err.payload.details?.bill !== undefined
+              ) {
+                setBill(err.payload.details.bill);
+              }
+              throw err;
+            }
+          }}
+          onCompleteMockPayment={async (providerRef) => {
+            await simulateMockWebhookCapture(providerRef, `evt_ui_${uuidv7()}`);
+            await refreshCartAndSession(guestToken);
+          }}
+        />
       ) : null}
 
       {activeItem !== null && menu !== null ? (

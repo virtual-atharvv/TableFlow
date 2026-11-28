@@ -314,4 +314,118 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(results.violations).toEqual([]);
   });
+
+  it('supports CashierView cash capture, discounts, manager-only refunds, and passes axe check', async () => {
+    const sampleBill = {
+      id: '019372a1-0000-7000-8000-000000000701',
+      venueId: '019372a1-0000-7000-8000-000000000010',
+      sessionId: '019372a1-0000-7000-8000-000000000401',
+      tableCode: 'T01',
+      tableLabel: 'Table 1',
+      version: 1,
+      currency: 'INR',
+      roundingPolicy: 'none' as const,
+      taxMode: 'exclusive' as const,
+      serviceChargeBps: 0,
+      tipPresetsBps: [500, 1000],
+      tipDefaultBps: 500,
+      paymentMethodsEnabled: ['card', 'cash'],
+      subtotalMinor: 50000,
+      discountMinor: 0,
+      serviceChargeMinor: 0,
+      taxMinor: 2500,
+      tipMinor: 0,
+      roundingMinor: 0,
+      totalMinor: 52500,
+      paidMinor: 0,
+      balanceMinor: 52500,
+      status: 'open' as const,
+      lines: [],
+      adjustments: [],
+      payments: [
+        {
+          id: '019372a1-0000-7000-8000-000000000801',
+          participantId: null,
+          method: 'cash' as const,
+          provider: 'manual',
+          amountMinor: 52500,
+          tipMinor: 0,
+          refundedMinor: 0,
+          status: 'awaiting_cash' as const,
+          createdAt: '2026-11-28T12:00:00.000Z',
+          capturedAt: null,
+        },
+      ],
+    };
+
+    // Cashier role cannot comp or refund, but can discount & confirm cash
+    const cashierRender = render(
+      <ConsoleShell
+        role="cashier"
+        activePath="/cashier"
+        initialBills={[
+          {
+            id: sampleBill.id,
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            currency: 'INR',
+            totalMinor: 52500,
+            paidMinor: 0,
+            balanceMinor: 52500,
+            status: 'open',
+            openCashPendingCount: 1,
+          },
+        ]}
+        initialSelectedBill={sampleBill}
+      />,
+    );
+    expect(screen.queryByText(/Comp \(Manager\)/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Cash Collected' }));
+    expect(screen.queryByRole('button', { name: /Refund Full/i })).toBeNull();
+
+    const axeCashier = await axe.run(cashierRender.container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(axeCashier.violations).toEqual([]);
+    cleanup();
+
+    // Manager role CAN comp and CAN refund captured payments
+    const managerRender = render(
+      <ConsoleShell
+        role="manager"
+        activePath="/cashier"
+        initialBills={[
+          {
+            id: sampleBill.id,
+            tableCode: 'T01',
+            tableLabel: 'Table 1',
+            currency: 'INR',
+            totalMinor: 52500,
+            paidMinor: 52500,
+            balanceMinor: 0,
+            status: 'paid',
+            openCashPendingCount: 0,
+          },
+        ]}
+        initialSelectedBill={{
+          ...sampleBill,
+          paidMinor: 52500,
+          balanceMinor: 0,
+          status: 'paid',
+          payments: sampleBill.payments.map((p) => ({
+            ...p,
+            status: 'captured' as const,
+            capturedAt: '2026-11-28T12:05:00.000Z',
+          })),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Refund Full/i }));
+    expect(screen.getByText(/Status: OPEN/)).toBeTruthy();
+
+    const axeManager = await axe.run(managerRender.container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(axeManager.violations).toEqual([]);
+  });
 });
