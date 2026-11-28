@@ -1,0 +1,66 @@
+groups:
+  - name: tableflow_platform_alerts
+    rules:
+      - alert: TableFlowOutboxLagHigh
+        expr: tableflow_outbox_pending_age_seconds > 30
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Transactional outbox lag exceeds 30s"
+          runbook: "docs/runbooks/redis-degraded.md"
+
+      - alert: TableFlowHttp5xxRateHigh
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_requests_total[5m])), 1) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 5xx error rate exceeds 1%"
+
+      - alert: TableFlowPendingPaymentsStale
+        expr: tableflow_payments_pending_over_5m > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payments stuck in PENDING > 5 minutes"
+          runbook: "docs/runbooks/payment-provider-outage.md"
+
+      - alert: TableFlowWebhookFailures
+        expr: increase(tableflow_webhook_failures_total[5m]) > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment or email webhook signature/processing failures elevated"
+          runbook: "docs/runbooks/payment-provider-outage.md"
+
+      - alert: TableFlowEmailQueueAgeHigh
+        expr: tableflow_bullmq_oldest_job_age_seconds{queue="receipts"} > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Receipt email queue lag exceeds 2 minutes"
+
+      - alert: TableFlowDbPoolSaturation
+        expr: (tableflow_pg_pool_active / clamp_min(tableflow_pg_pool_max, 1)) > 0.80
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connection pool utilization exceeds 80%"
+          runbook: "docs/runbooks/db-failover-restore.md"
+
+      - alert: TableFlowKdsOfflineDuringService
+        expr: tableflow_kds_devices_online == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Zero KDS screens online during open dining hours"
+          runbook: "docs/runbooks/kds-offline-recovery.md"
