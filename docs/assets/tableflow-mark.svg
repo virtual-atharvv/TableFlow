@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="TableFlow Mark">
+  <defs>
+    <linearGradient id="markBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09111E" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="markTeal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+    <linearGradient id="markFlow" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="65%" stop-color="#14B8A6" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#markBg)" stroke="#1E293B" stroke-width="2" />
+
+  <g fill="none" stroke="url(#markTeal)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 24 41 L 24 27 Q 24 23 28 23 L 42 23" />
+    <path d="M 86 23 L 100 23 Q 104 23 104 27 L 104 41" />
+    <path d="M 24 87 L 24 101 Q 24 105 28 105 L 42 105" />
+  </g>
+
+  <circle cx="64" cy="64" r="24" fill="none" stroke="#334155" stroke-width="2.75" />
+  <path
+    d="M 36 67 C 46 67, 50 49, 58 49 C 66 49, 66 79, 74 79 C 81 79, 84 61, 92 61"
+    fill="none"
+    stroke="url(#markFlow)"
+    stroke-width="4.75"
+    stroke-linecap="round"
+  />
+  <circle cx="99" cy="99" r="6" fill="#F59E0B" />
+  <circle cx="99" cy="99" r="10.5" fill="none" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="2" />
+</svg>
