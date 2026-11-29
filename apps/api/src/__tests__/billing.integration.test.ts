@@ -216,6 +216,30 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
       const line0 = bill.lines[0];
       expect(line0).toBeDefined();
 
+      // True concurrent claim race: two guests click Claim simultaneously -> [200, 409]
+      const [raceA, raceB] = await Promise.all([
+        app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/bill/claim',
+          headers: { authorization: `Bearer ${ctx.guestCookieA}` },
+          payload: { billLineId: line0?.id, action: 'claim' },
+        }),
+        app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/bill/claim',
+          headers: { authorization: `Bearer ${ctx.guestCookieB}` },
+          payload: { billLineId: line0?.id, action: 'claim' },
+        }),
+      ]);
+      expect([raceA.statusCode, raceB.statusCode].sort((a, b) => a - b)).toEqual([200, 409]);
+      const raceWinnerCookie = raceA.statusCode === 200 ? ctx.guestCookieA : ctx.guestCookieB;
+      await app.fastify.inject({
+        method: 'POST',
+        url: '/v1/guest/bill/claim',
+        headers: { authorization: `Bearer ${raceWinnerCookie}` },
+        payload: { billLineId: line0?.id, action: 'release' },
+      });
+
       // Claim race: Guest A claims line 0, Guest B gets 409
       const claimA = await app.fastify.inject({
         method: 'POST',

@@ -330,4 +330,149 @@ describe('Phase P6 Service Requests, Coalescing, SLA Escalation & Live Floor Map
       });
     }
   });
+
+  it('enforces waiter section visibility and authorization while keeping unassigned tables and manager view open', async () => {
+    const app = getApp();
+    const floorsRes = await app.fastify.inject({
+      method: 'GET',
+      url: '/v1/admin/floors',
+      headers: { authorization: `Bearer ${managerToken}` },
+    });
+    const floors = floorsRes.json<{
+      venueId: string;
+      floors: Array<{ id: string }>;
+      sections: Array<{ id: string }>;
+    }>();
+    const venueId = floors.venueId;
+    const floorId = floors.floors[0]?.id ?? '';
+    const sectionA = floors.sections[0]?.id ?? '';
+    const sectionB = floors.sections[1]?.id ?? '';
+    expect(sectionA).toBeTruthy();
+    expect(sectionB).toBeTruthy();
+
+    const codeA = `SA${uuidv7().slice(-3).toUpperCase()}`;
+    const codeB = `SB${uuidv7().slice(-3).toUpperCase()}`;
+    const codeU = `SU${uuidv7().slice(-3).toUpperCase()}`;
+    const [tARes, tBRes, tURes] = await Promise.all([
+      app.fastify.inject({
+        method: 'POST',
+        url: '/v1/admin/tables',
+        headers: { authorization: `Bearer ${managerToken}` },
+        payload: { venueId, floorId, code: codeA, label: `SecA ${codeA}`, sectionId: sectionA },
+      }),
+      app.fastify.inject({
+        method: 'POST',
+        url: '/v1/admin/tables',
+        headers: { authorization: `Bearer ${managerToken}` },
+        payload: { venueId, floorId, code: codeB, label: `SecB ${codeB}`, sectionId: sectionB },
+      }),
+      app.fastify.inject({
+        method: 'POST',
+        url: '/v1/admin/tables',
+        headers: { authorization: `Bearer ${managerToken}` },
+        payload: { venueId, floorId, code: codeU, label: `Unassigned ${codeU}` },
+      }),
+    ]);
+    const tAId = tARes.json<{ id: string }>().id;
+    const tBId = tBRes.json<{ id: string }>().id;
+    const tUId = tURes.json<{ id: string }>().id;
+
+    const rotB = await app.fastify.inject({
+      method: 'POST',
+      url: `/v1/admin/tables/${tBId}/qr/rotate`,
+      headers: { authorization: `Bearer ${managerToken}` },
+    });
+    const sigB = new URL(rotB.json<{ qrUrl: string }>().qrUrl).searchParams.get('k') ?? '';
+    const scanB = await app.fastify.inject({
+      method: 'POST',
+      url: '/v1/guest/sessions/resolve',
+      remoteAddress: '10.6.1.2',
+      payload: { venueSlug: 'spiceco', tableCode: codeB, k: sigB, displayName: 'SecBGuest' },
+    });
+    const gB = scanB.json<{ sessionId: string; guestToken: string }>();
+
+    const srB = await app.fastify.inject({
+      method: 'POST',
+      url: '/v1/guest/service-requests',
+      headers: { authorization: `Bearer ${gB.guestToken}` },
+      payload: { type: 'call_waiter', note: 'Section B help' },
+    });
+    expect(srB.statusCode).toBe(201);
+    const srBId = srB.json<{ id: string }>().id;
+
+    let waiterUserId = '';
+    try {
+      waiterUserId = await withSystemDb(adminPool, async (c) => {
+        const uRes = await c.query<{ id: string }>(
+          `SELECT id FROM users WHERE email = 'waiter1@spiceco.local' LIMIT 1`,
+        );
+        const uid = uRes.rows[0]?.id ?? '';
+        await c.query(`UPDATE memberships SET section_ids = ARRAY[$2]::uuid[] WHERE user_id = $1`, [
+          uid,
+          sectionA,
+        ]);
+        return uid;
+      });
+
+      const waiterFloor = await app.fastify.inject({
+        method: 'GET',
+        url: '/v1/floor/live',
+        headers: { authorization: `Bearer ${waiterToken}` },
+      });
+      expect(waiterFloor.statusCode).toBe(200);
+      const waiterBody = waiterFloor.json<{ tables: FloorLiveTable[]; requests: ServiceRequestView[] }>();
+      expect(waiterBody.tables.some((t) => t.id === tAId)).toBe(true);
+      expect(waiterBody.tables.some((t) => t.id === tUId)).toBe(true);
+      expect(waiterBody.tables.some((t) => t.id === tBId)).toBe(false);
+      expect(waiterBody.requests.some((r) => r.id === srBId)).toBe(false);
+
+      const waiterListB = await app.fastify.inject({
+        method: 'GET',
+        url: `/v1/service-requests?sectionId=${sectionB}`,
+        headers: { authorization: `Bearer ${waiterToken}` },
+      });
+      expect(waiterListB.statusCode).toBe(403);
+
+      const waiterAckB = await app.fastify.inject({
+        method: 'POST',
+        url: `/v1/service-requests/${srBId}/ack`,
+        headers: { authorization: `Bearer ${waiterToken}` },
+      });
+      expect(waiterAckB.statusCode).toBe(403);
+
+      const waiterResolveB = await app.fastify.inject({
+        method: 'POST',
+        url: `/v1/service-requests/${srBId}/resolve`,
+        headers: { authorization: `Bearer ${waiterToken}` },
+      });
+      expect(waiterResolveB.statusCode).toBe(403);
+
+      // Manager sees all sections and can resolve Section B request
+      const mgrFloor = await app.fastify.inject({
+        method: 'GET',
+        url: '/v1/floor/live',
+        headers: { authorization: `Bearer ${managerToken}` },
+      });
+      expect(mgrFloor.statusCode).toBe(200);
+      expect(mgrFloor.json<{ tables: FloorLiveTable[] }>().tables.some((t) => t.id === tBId)).toBe(true);
+
+      const mgrResolveB = await app.fastify.inject({
+        method: 'POST',
+        url: `/v1/service-requests/${srBId}/resolve`,
+        headers: { authorization: `Bearer ${managerToken}` },
+      });
+      expect(mgrResolveB.statusCode).toBe(200);
+    } finally {
+      await withSystemDb(adminPool, async (c) => {
+        if (waiterUserId.length > 0) {
+          await c.query(`UPDATE memberships SET section_ids = ARRAY[]::uuid[] WHERE user_id = $1`, [
+            waiterUserId,
+          ]);
+        }
+        await c.query(`DELETE FROM service_requests WHERE session_id = $1`, [gB.sessionId]);
+        await c.query(`DELETE FROM table_sessions WHERE id = $1`, [gB.sessionId]);
+        await c.query(`DELETE FROM tables WHERE id = ANY($1::uuid[])`, [[tAId, tBId, tUId]]);
+      });
+    }
+  });
 });

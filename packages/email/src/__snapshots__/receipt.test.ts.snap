@@ -1,0 +1,97 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Receipt Email & PDF Rendering > renders service charge, rounding, inclusive/zero-discount modes, and optional fields across EN & HI 1`] = `
+"<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>आपकी रसीद · Spice &amp; Co. — Hazratganj (RCP-20261128-AB12CD)</title>
+</head>
+<body style="margin:0;padding:24px;background-color:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;padding:24px;">
+    <tr><td>
+      <h1 style="margin:0 0 6px;font-size:20px;">Spice &amp; Co. — Hazratganj</h1>
+      <p style="margin:0 0 12px;font-size:13px;color:#475569;">आपकी रसीद · रसीद संख्या RCP-20261128-AB12CD · टेबल Table 1 (T01)</p>
+      <p style="margin:0 0 12px;font-size:12px;color:#475569;">28 नव॰ 2026, 8:00 pm · <span>GSTIN: 09AABCS1429B1Z5</span></p>
+      
+      <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:14px;">
+        <thead>
+          <tr><th align="left" style="padding:6px 0;border-bottom:2px solid #0f172a;">व्यंजन</th><th align="right" style="padding:6px 0;border-bottom:2px solid #0f172a;">#</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+  <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;">1× Smoked Paneer &lt;Tikka&gt;</td>
+  <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">₹345.00</td>
+</tr>
+        </tbody>
+      </table>
+      <table width="100%" cellspacing="0" cellpadding="0" style="margin-top:14px;font-size:14px;">
+        <tr><td>उप-योग</td><td align="right">₹345.00</td></tr>
+        
+        <tr><td>सेवा शुल्क</td><td align="right">₹17.25</td></tr>
+        <tr><td>कर</td><td align="right">₹17.00</td></tr>
+        
+        <tr><td>राउंडिंग</td><td align="right">-₹0.25</td></tr>
+        <tr><td style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">कुल राशि</td><td align="right" style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">₹362.00</td></tr>
+        <tr><td>भुगतान</td><td align="right">₹362.00</td></tr>
+      </table>
+      <p style="margin:14px 0 4px;font-size:13px;font-weight:600;">भुगतान विवरण</p><ul style="margin:0;padding-left:18px;font-size:13px;"><li>UPI: ₹367.00</li></ul>
+      <p style="margin:18px 0 8px;">
+        <a href="https://tableflow.local/r/tok2" style="display:inline-block;padding:10px 16px;background-color:#b45309;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">ऑनलाइन रसीद देखें और रेटिंग दें</a>
+      </p>
+      
+    </td></tr>
+  </table>
+</body>
+</html>"
+`;
+
+exports[`Receipt Email & PDF Rendering > renders service charge, rounding, inclusive/zero-discount modes, and optional fields across EN & HI 2`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your Receipt · Spice &amp; Co. — Hazratganj (RCP-20261128-AB12CD)</title>
+</head>
+<body style="margin:0;padding:24px;background-color:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;padding:24px;">
+    <tr><td>
+      <h1 style="margin:0 0 6px;font-size:20px;">Spice &amp; Co. — Hazratganj</h1>
+      <p style="margin:0 0 12px;font-size:13px;color:#475569;">Your Receipt · Receipt # RCP-20261128-AB12CD · Table Table 1 (T01)</p>
+      <p style="margin:0 0 12px;font-size:12px;color:#475569;">Nov 28, 2026, 8:00 PM · <span>GSTIN: 09AABCS1429B1Z5</span></p>
+      
+      <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:14px;">
+        <thead>
+          <tr><th align="left" style="padding:6px 0;border-bottom:2px solid #0f172a;">Items</th><th align="right" style="padding:6px 0;border-bottom:2px solid #0f172a;">#</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+  <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;">1× Smoked Paneer &lt;Tikka&gt;</td>
+  <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">₹345.00</td>
+</tr>
+        </tbody>
+      </table>
+      <table width="100%" cellspacing="0" cellpadding="0" style="margin-top:14px;font-size:14px;">
+        <tr><td>Subtotal</td><td align="right">₹345.00</td></tr>
+        
+        <tr><td>Service Charge</td><td align="right">₹17.25</td></tr>
+        <tr><td>Tax</td><td align="right">₹17.00</td></tr>
+        
+        <tr><td>Rounding</td><td align="right">-₹0.25</td></tr>
+        <tr><td style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">Total</td><td align="right" style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">₹362.00</td></tr>
+        <tr><td>Paid</td><td align="right">₹362.00</td></tr>
+      </table>
+      <p style="margin:14px 0 4px;font-size:13px;font-weight:600;">Payments</p><ul style="margin:0;padding-left:18px;font-size:13px;"><li>UPI: ₹367.00</li></ul>
+      <p style="margin:18px 0 8px;">
+        <a href="https://tableflow.local/r/tok2" style="display:inline-block;padding:10px 16px;background-color:#b45309;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">View Online Receipt &amp; Leave Feedback</a>
+      </p>
+      
+    </td></tr>
+  </table>
+</body>
+</html>"
+`;

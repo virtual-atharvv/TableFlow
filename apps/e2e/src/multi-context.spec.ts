@@ -187,15 +187,22 @@ test.describe('Step 4 Multi-Context Real-Time E2E (Guest A, Guest B, Waiter, Kit
       // -----------------------------------------------------------------------
       // Scenario (c): call waiter -> floor map pulse -> acknowledge -> "on the way"
       // -----------------------------------------------------------------------
+      await waiter.getByRole('button', { name: 'Floor' }).click();
+      await expect(waiter.getByRole('region', { name: 'Floor editor and QR manager' })).toBeVisible();
+
       await guestA.getByRole('button', { name: 'Call waiter' }).click();
       await guestA.getByRole('button', { name: 'Water Refill' }).click();
+      const pulseStart = performance.now();
       await guestA.getByRole('button', { name: 'Notify Server' }).click();
-      await expect(guestA.getByText(/Server notified!/i)).toBeVisible();
-      await guestA.getByRole('button', { name: 'Close assistance sheet' }).click();
 
-      await waiter.getByRole('button', { name: 'Floor' }).click();
       const pulsingTable = waiter.locator('g[data-table-code="T01"][data-pulse="true"]');
       await expect(pulsingTable).toBeVisible();
+      const pulseLatencyMs = Math.round(performance.now() - pulseStart);
+      console.log(`CALL_WAITER_PULSE_LATENCY_MS=${pulseLatencyMs}`);
+      expect(pulseLatencyMs).toBeLessThan(1000);
+
+      await expect(guestA.getByText(/Server notified!/i)).toBeVisible();
+      await guestA.getByRole('button', { name: 'Close assistance sheet' }).click();
       await expect(waiter.getByText('T01 · WATER')).toBeVisible();
 
       await waiter.getByRole('button', { name: 'Acknowledge' }).first().click();

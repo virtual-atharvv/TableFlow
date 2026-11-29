@@ -106,4 +106,34 @@ describe('Receipt Email & PDF Rendering', () => {
     const packed = `${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${enc.toString('base64url')}`;
     expect(decryptAesGcmField(packed, key)).toBe('diner@example.com');
   });
+
+  it('renders service charge, rounding, inclusive/zero-discount modes, and optional fields across EN & HI', () => {
+    const base = makeSampleReceipt('en');
+    const inclusiveEn: PublicReceiptView = {
+      ...base,
+      venueAddress: null,
+      receiptFooter: null,
+      discountMinor: 0,
+      serviceChargeMinor: 1725,
+      tipMinor: 0,
+      roundingMinor: -25,
+      totalMinor: 36200,
+      paidMinor: 36200,
+      googleReviewUrl: null,
+    };
+
+    const enOut = renderReceiptEmail(inclusiveEn, 'https://tableflow.local/r/tok2');
+    expect(enOut.html).toContain('Service Charge');
+    expect(enOut.html).toContain('Rounding');
+    expect(enOut.html).not.toContain('Discount');
+    expect(enOut.text).toContain('Service Charge');
+    expect(enOut.text).not.toContain('Discount:');
+
+    const hiOut = renderReceiptEmail({ ...inclusiveEn, locale: 'hi' }, 'https://tableflow.local/r/tok2');
+    expect(hiOut.html).toContain('सेवा शुल्क');
+    expect(hiOut.html).toContain('राउंडिंग');
+    expect(hiOut.text).toContain('सेवा शुल्क');
+    expect(hiOut.html).toMatchSnapshot();
+    expect(enOut.html).toMatchSnapshot();
+  });
 });
