@@ -87,4 +87,76 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       - run: pnpm db:migrate
-      - run: pnpm test:integration
+      - run: pnpm test:coverage
+      - run: pnpm --filter @tableflow/db test:integration
+
+  e2e:
+    name: Multi-Context Playwright E2E (PG 16 + Redis 7)
+    needs: quality
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tableflow
+          POSTGRES_PASSWORD: tableflow
+          POSTGRES_DB: tableflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U tableflow -d tableflow"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@localhost:5432/tableflow
+      REDIS_URL: redis://localhost:6379
+      ALLOW_DEGRADED_REDIS: 'false'
+      API_HOST: 0.0.0.0
+      API_PORT: '4000'
+      API_PUBLIC_URL: http://localhost:4000
+      GUEST_PUBLIC_URL: http://localhost:3000
+      CONSOLE_PUBLIC_URL: http://localhost:5173
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      VITE_API_URL: http://localhost:4000
+      PAYMENT_PROVIDER_DEFAULT: mock
+      JWT_ACCESS_SECRET: ci-test-access-secret-must-be-at-least-32-chars-long-001
+      JWT_REFRESH_SECRET: ci-test-refresh-secret-must-be-at-least-32-chars-long-002
+      GUEST_SESSION_SECRET: ci-test-guest-secret-must-be-at-least-32-chars-long-003
+      QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tableflow/e2e exec playwright install chromium --with-deps
+      - run: pnpm db:generate
+      - run: DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm db:migrate
+      - run: DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm --filter @tableflow/db seed
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-artifacts
+          path: |
+            apps/e2e/playwright-report/
+            apps/e2e/test-results/
+          retention-days: 7
