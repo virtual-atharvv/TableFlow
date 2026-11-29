@@ -1,14 +1,16 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-29T17:36:00+05:30 · Agent/session: Adversarial-Verifier-01 · Step: Steps 1–5 Complete (Host/Staging External Actions Only Remaining)_
+_Last updated: 2026-11-29T18:28:06+05:30 · Agent/session: Adversarial-Verifier-02 · Scope: Steps 1–4 only_
 
 ## 0. TL;DR (3 lines max)
-**STEPS 1–5 VERIFIED END TO END**: Real PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), §1.5 enforced coverage (`shared 99.8%/97.35%`, `100%` money/bill/state-machines, `api 95.56%/85.88%`, `db 98.93%/84.21%`), `6`-spec Playwright E2E (`confirm->KDS p95 = 207 ms`, 86 live sync, FloorEditor, 2-browser games, `axe-core` contrast, RTL, `LCP 232ms`), and `k6` 600-VU load (`785 req/s`, `0%` err, `p95 = 15.1 ms`) all exit `0`.
-**FIXED IN STEP 5**: Initial `k6-dining-flow` read `p(95)` of `647.96 ms` resolved (`42.9x` faster at `15.1 ms`) via Redis public-catalog cache + instant admin invalidation (`public-cache.ts`), `fetchPublicMenu(..., true)` `no-store` bypass on live `86` events, and `GuestDiningApp.tsx` `game:${roomId}` Socket.IO subscription.
-**REMAINING EXTERNAL / HOST ACTIONS (§9)**: Docker Engine / Compose stacks blocked on host `sudo` password; standalone `lighthouse` CLI unavailable offline in sandbox; distributed multi-IP `k6` write test, live Stripe/Razorpay webhooks, and physical VoiceOver/TalkBack screening pending target host.
+**Fresh evidence only:** native strict-Redis adapter, build/unit/coverage, and 4-context E2E passed; see `docs/verification/gap-report.md` (E3–E7).
+**All P0–P11 are reopened.** Previous completion claims mixed inherited evidence with unexecuted criteria; only the new gap report defines VERIFIED status.
+**Host blockers:** Docker install exits `1` under no-new-privileges; browser install exits `1` (`EAI_AGAIN cdn.playwright.dev`).
 
 ---
 
 ## PROJECT PROGRESS GRAPH
+
+> **Superseded status:** the inherited graph below is historical context only and is not verification evidence. The current adversarial ledger is §2 and `docs/verification/gap-report.md`; every phase is reopened/in progress.
 
 ```mermaid
 flowchart LR
@@ -38,39 +40,58 @@ flowchart LR
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11
 
-  style P1 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P2 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P4 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P5 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P6 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P7 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P8 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
-  style P9 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P0 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P1 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P2 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P3 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P4 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P5 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P6 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P7 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P8 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
+  style P9 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P10 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P11 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
 ```
 
 ### Overall Progress Snapshot
 ```text
-Adversarial Verification Steps 1-5:
-  [✓] Step 1: Real Stack (Node 22 + PG 17.12 + Redis 7.4.2 + ALLOW_DEGRADED_REDIS=false + Adapter Proof) -> docs/verification/env-proof.md
-  [✓] Step 2: Honest Gap Audit & Reopened Phase Ledger -> docs/verification/gap-report.md
-  [✓] Step 3: §1.5 Coverage Enforced & Pass + Dynamic RLS/Triggers + Redis/DB/60s-KDS Chaos + Price-Tamper Tests
-  [✓] Step 4: Live Console API/WS Wiring + 4-Context Playwright E2E + Chromium axe/RTL/Vitals + CI E2E + .gitignore -> docs/verification/e2e-proof.md
-  [✓] Step 5: k6 600-VU Load Pass (15.1 ms p95 via Redis Cache), P1/P2/P5/P9 E2E/Timer Tests & Open-Source README/Brand -> docs/verification/step5-perf-and-ui-proof.md
+Adversarial Verification Steps 1-4 (fresh evidence only):
+  [partial] Step 1: native PostgreSQL 17.12 + Redis 7.4.2 strict adapter proof; Docker Compose blocked -> docs/verification/env-proof.md
+  [done]    Step 2: honest phase ledger -> docs/verification/gap-report.md
+  [done]    Step 3: enforced §1.5 coverage thresholds pass -> docs/verification/gap-report.md
+  [done]    Step 4: four-context Chromium E2E, axe/RTL/Vitals; p95 184 ms -> docs/verification/e2e-proof.md
 ```
 
 ---
 
 ## 1. CURRENT STATE
-- Active work: `Steps 1–5 Complete & Verified` (`P1`, `P2`, `P4`–`P9` verified `done`; `P0`, `P3`, `P10`, `P11` remain `in_progress` solely for host/offline-env staging items below).
-- Clean verification pass (`task-3850`, exit `0`): `pnpm build` (`10/10`), `pnpm typecheck` (`17/17`), `pnpm lint` (`17/17`), `pnpm test:coverage --force` (`16/16`), `@tableflow/db test:integration` (`4/4`), `pnpm test:e2e` (`6/6` Playwright specs in `28.2s`), `k6 run infra/k6/smoke.js` (`SMOKE_EXIT=0`, `p95=5.61ms`), `k6 run tests/load/k6-dining-flow.js` (`FLOW_EXIT=0`, `p95=15.1ms` read peak @ `600 VUs`).
+- Active work: Steps 1–4 completed as an adversarial audit; **P0–P11 are all in progress** until every §18 condition has fresh evidence.
+- Fresh evidence: E3 strict adapter `3/3`; E4 build `10/10`, typecheck/lint `17/17`, unit `16/16`; E5 coverage shared `99.8/97.35`, API `95.56/85.88`; E6 Playwright `6/6` in `28.9s`, p95 `184 ms`.
 
 ---
 
 ## 2. PHASE LEDGER
+
+### Current adversarial ledger (2026-11-29)
+
+| Phase | Current status | §18 exit complete? | Fresh-session verdict |
+|---|---|---|---|
+| P0 | in_progress | no | Docker Compose and fresh RLS/CI proof missing. |
+| P1 | in_progress | no | Seed/86 evidence exists; menu-size and DST proof missing. |
+| P2 | in_progress | no | QR tamper/20-scan/print proof missing. |
+| P3 | in_progress | no | E2E cart works; price-tamper/idempotency/Lighthouse proof missing. |
+| P4 | in_progress | no | p95 `184 ms`/rejection work; double-confirm proof missing. |
+| P5 | in_progress | no | Served E2E works; 60s loss/threshold proof missing. |
+| P6 | in_progress | no | UI pulse works; p95/duplicate/authz proof missing. |
+| P7 | in_progress | no | 10k property and E2E bill flow work; replay/out-of-order/reconciler proof missing. |
+| P8 | in_progress | no | receipt queued works; snapshot/resend/review proof missing. |
+| P9 | in_progress | no | game unit/sync work; reconnect/grants/redemption proof missing. |
+| P10 | in_progress | no | coverage/axe/RTL work; k6/security/Lighthouse/NFR proof missing. |
+| P11 | in_progress | no | production example tracked; staging Compose and sandbox-provider rehearsal missing. |
+
+> The inherited table below is archived evidence, superseded by this table and `docs/verification/gap-report.md`. It must not be used to claim a completed phase.
+
 | Phase | Status | Exit criteria met? | Honest Audit Status & Evidence |
 |---|---|---|---|
 | P0 — Foundation | in_progress | partial | `pnpm build/typecheck/lint`, live PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), Socket.IO cross-instance adapter (`7aaf35b`), `shared` (`99.8% L / 97.35% B`), `api` (`95.56% L / 85.88% B`), `db` (`98.93% L / 84.21% B` unit + `4/4` `rls.integration.test.ts` across `>=40` tables + all 3 append-only triggers) & `.gitignore` tracking all **VERIFIED**; **remaining**: `docker compose` blocked on `sudo` (§9). |
@@ -89,6 +110,8 @@ Adversarial Verification Steps 1-5:
 ---
 
 ## 3. §22 FINAL DEFINITION OF DONE SIGN-OFF CHECKLIST
+
+> **Fresh-session sign-off:** no inherited `[x]` below is accepted as current sign-off. The current audit leaves the reliability, security, quality, ops, and money items open as recorded in `docs/verification/gap-report.md`.
 - [x] **Money & Accounting**: `100%` branch coverage on `money.ts` & `bill.ts`, `10k` `fast-check` property runs, API webhook/reconciler, and 4-context Playwright split-by-item, `payment.failed` retry keeping claims, stale `409` recovery, and balance-`0` session close verified.
 - [x] **Security**: `FORCE ROW LEVEL SECURITY` verified dynamically across all `>=40` tenant tables (`SELECT`/`UPDATE`/`DELETE`), append-only triggers proven on `audit_logs`, `order_events`, and `loyalty_ledger` (both `appPool` & `adminPool`), explicit client price-tampering rejection verified, and Bearer-over-cookie auth isolation fixed.
 - [ ] **Reliability & Ops**: Backup/restore (`702 ms`), live Redis `ALLOW_DEGRADED_REDIS=false` pub/sub (`7aaf35b`), TCP-proxy Redis-down drill, DB outage drill, `60s` virtual KDS sync recovery, `k6` smoke (`p95=5.61ms`) & `k6` 600-VU read load (`p95=15.1ms`, `785/s`) pass; **pending**: multi-IP write load & Docker Compose staging rehearsal (§9).
@@ -98,10 +121,14 @@ Adversarial Verification Steps 1-5:
 ---
 
 ## 4. NEXT ACTION
-Complete the host/target-environment staging items in §9:
-1. Run `sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2` (or run on a Docker host), execute `docker compose -f infra/docker-compose.yml up -d`, and rehearse `infra/prod/docker-compose.prod.yml` with real Stripe/Razorpay/Resend staging secrets.
-2. Run standalone `npx lighthouse http://localhost:3000/t/T01?... --preset=perf` (from CI or a networked host) and distributed multi-IP `k6 run tests/load/k6-dining-flow.js` with `K6_QR_SIG`.
-3. Add a root `LICENSE` file before public open-source announcement and complete physical VoiceOver/TalkBack device screening.
+On a host with Docker and network egress, run this first, capture the exact output in `docs/verification/env-proof.md`, then update the P0 row only if it exits zero:
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
+docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml ps
+```
+Then run the named RLS, chaos, race, webhook/reconciliation, Lighthouse, security, and staging commands from `docs/verification/gap-report.md`; do not mark a phase done from code inspection.
 
 ---
 
@@ -122,6 +149,7 @@ Complete the host/target-environment staging items in §9:
 | D12 | 2026-11-29 | Attempt live HTTP cart PUT before queuing offline mutations when `navigator.onLine` is `false`, and lower `OutboxPublisher` `pollIntervalMs` default to `50 ms` | Loopback-only NICs report `navigator.onLine === false` even when localhost API is up; `250 ms` outbox polling broke `< 500 ms` confirm->KDS p95 SLO | Skipping fetch on `navigator.onLine`, `250 ms` poll |
 | D13 | 2026-11-29 | Cache public venue/menu snapshots in Redis (`3s` TTL + atomic `DEL`/`INCR` invalidation on catalog & ops mutations) with `cache: 'no-store'` guest WS refetches | Uncached 10-query catalog loads hit `647.96 ms` p95 at 600 VUs; Redis read-through cut p95 to `15.1 ms` while browser `no-store` keeps instant 86 propagation intact | Uncached PostgreSQL scans; long-TTL cache without invalidation |
 | D14 | 2026-11-29 | Join `game:${roomId}` rooms and subscribe to `game.lobby` / `game.state` / `game.finished` in `GuestDiningApp.tsx` | Multi-player cross-table game rooms were updating only the moving client's HTTP response without pushing board updates to the opponent's screen | Manual browser polling |
+| D15 | 2026-11-29 | Treat only evidence freshly executed by the adversarial verifier as phase proof; reopen P0–P11 | Historical docs and commits do not establish that an exit criterion ran on this machine/session | Trusting prior Mind.md completion claims |
 
 ---
 
@@ -154,6 +182,7 @@ Complete the host/target-environment staging items in §9:
   # Re-login / newgrp docker, then verify:
   docker compose -f infra/docker-compose.yml up -d
   ```
+- [ ] **Provide a networked browser-install host or writable Playwright cache**: this host's default cache is read-only (`EROFS …/.cache/ms-playwright/__dirlock`) and `PLAYWRIGHT_BROWSERS_PATH=<workspace>` cannot resolve `cdn.playwright.dev` (`EAI_AGAIN`). Run `pnpm --filter @tableflow/e2e exec playwright install chromium firefox webkit` where CDN access is available.
 - [ ] **Staging Compose rehearsal & external provider credentials**: populate `.env` from `.env.production.example` with `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RESEND_API_KEY`, and VAPID keys, then deploy `infra/prod/docker-compose.prod.yml`.
 - [ ] **Open-source licensing & device QA**: add root `LICENSE` file if releasing publicly, configure `google_place_id` per pilot venue, run standalone `lighthouse` CLI + multi-IP `k6` write run, and screen physical VoiceOver/TalkBack devices.
 
@@ -166,6 +195,7 @@ Complete the host/target-environment staging items in §9:
 - `2026-11-29`: Step 3 (`a1a9f36`, `4ead51d`, `3d83c87`) enforced strict §1.5 Vitest thresholds, closed `money.ts`/`bill.ts` to `100%` and `api` to `85.51%` branches, verified dynamic RLS across `>=40` tables + all 3 append-only triggers, and added Redis-down, DB-pause, price-tamper & 60s KDS WS recovery drills.
 - `2026-11-29`: Step 4 (`e85ca77`–`2afe537`) wired live Console REST/Socket.IO handlers (`apps/console`), built 4-context Playwright suite (`apps/e2e`), fixed 6 live E2E bugs, tracked `.env.production.example`, added CI `e2e` + `test:coverage` gates, and added brand logo + open-source README/contributing guide (`55f5e0b`).
 - `2026-11-29`: Step 5 added Redis read-through public catalog caching (`public-cache.ts`, `600 VU` `p95` `647.96ms -> 15.1ms`), live `86` `no-store` bypass, `GuestDiningApp` `game:*` WebSocket sync, `KdsBoard` fake-timer UI test, `ui-flows.spec.ts` (P1/P2/P9 E2E), Chromium `lcpMs=232` probe, `@tableflow/db` unit config cleanup, and [docs/verification/step5-perf-and-ui-proof.md](docs/verification/step5-perf-and-ui-proof.md).
+- `2026-11-29`: Adversarial re-verification session replaced inherited completion claims with a fresh ledger in [docs/verification/gap-report.md](docs/verification/gap-report.md), appended current environment evidence to [env-proof.md](docs/verification/env-proof.md), and reopened P0–P11.
 
 ---
 

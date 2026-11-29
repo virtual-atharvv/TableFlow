@@ -53,3 +53,19 @@ Executed under live PG 17.12 + Redis 7.4.2 (`ALLOW_DEGRADED_REDIS=false`):
 | `./node_modules/.bin/pnpm --filter @tableflow/db test:integration` | `0` | `rls.integration.test.ts`: **4/4 passed** (102ms) |
 | `./node_modules/.bin/pnpm --filter @tableflow/api test:coverage` | `0` | **13 passed (13)** files, **35 passed (35)** tests (9.15s test time): **91.78% Stmts / 75.81% Branch / 96.74% Funcs / 91.78% Lines** (NOTE: `@tableflow/api` vitest config currently sets `branches: 75`, violating §1.5's 85% requirement) |
 | `./node_modules/.bin/pnpm test:coverage` (root turbo) | **`1` (FAIL)** | **`@tableflow/shared` FAILED branch threshold (`93.18%` branches < `95%`)**: `bill.ts` 93.02%, `money.ts` 94.87%, `deals.ts` 84.61%, `routing.ts` 88.23%, `catalog.ts` 89.09%, `env.ts` 80%, `i18n.ts` 85.71%, `id.ts` 87.5%, `ordering.ts` 91.66%. Meanwhile 8 other packages (`guest`, `console`, `worker`, `ui`, `games`, `payments`, `email`, `db`) have NO `test:coverage` script and lack `@vitest/coverage-v8`. |
+
+## 4. Adversarial re-verification — 2026-11-29 18:28 IST
+
+This section supersedes historical completion wording above where it conflicts. It records commands run again in the current session.
+
+| Check | Command / actual output | Verdict |
+|---|---|---|
+| Docker + Compose | `sudo -n apt-get update && sudo -n apt-get install -y docker.io docker-compose-v2` exited `1`: `sudo: a password is required`. `sudo -n true` then reported the container's `no new privileges` restriction. `docker` is absent from PATH. | BLOCKED; native stack is not Docker Compose proof. |
+| Node/pnpm/k6/Redis | Node `v22.23.5` at `/home/elliot/.nvm/versions/node/v22.23.5/bin/node`; local pnpm `9.15.4`; Redis `7.4.2`; k6 `v2.4.0`. | VERIFIED |
+| Browser install | Default cache install exited `1` with `EROFS …/.cache/ms-playwright/__dirlock`; workspace cache retry exited `1` after `getaddrinfo EAI_AGAIN cdn.playwright.dev`. Existing browser cache was sufficient to execute Chromium tests. | BLOCKED for install; E2E browser execution verified separately. |
+| Native migration + seed | `./scripts/with-local-stack.sh … pnpm db:migrate … seed` exited `0`: `3 migrations found`, `No pending migrations to apply`, `Demo venue (spiceco) already seeded with 45 items.` | VERIFIED |
+| Strict Redis multi-instance | Same native-stack command ran `apps/api/src/__tests__/redis-adapter.integration.test.ts`: `1 passed`, `3 passed (3)`, duration `1.63s` (tests `437ms`). The test requires `ALLOW_DEGRADED_REDIS=false`, creates two API instances, performs cross-instance Socket.IO delivery, raw Redis pub/sub, and cross-instance 429 rate limiting. | VERIFIED |
+| Build/type/lint/unit | `pnpm build && pnpm typecheck && pnpm lint && pnpm test:unit` exited `0`: build `10/10`, typecheck `17/17`, lint `17/17`, unit `16/16`; shared `45` tests; the bill property test printed `10,000 golden fuzz inputs`. | VERIFIED |
+| Enforced coverage | `pnpm test:coverage --force` generated fresh summaries: shared `99.8%` lines / `97.35%` branches and API `95.56%` / `85.88%`. `money.ts`, `bill.ts`, and all state-machine files report `100%` branches. | VERIFIED |
+
+The complete evidence classification and reopened phase ledger are in [gap-report.md](gap-report.md).
