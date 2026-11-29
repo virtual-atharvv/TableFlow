@@ -1,10 +1,10 @@
 # Mind.md — TableFlow live state
-_Last updated: 2026-11-29T13:26:00+05:30 · Agent/session: Adversarial-Verifier-01 · Step: Steps 1–4 Verification Complete_
+_Last updated: 2026-11-29T17:36:00+05:30 · Agent/session: Adversarial-Verifier-01 · Step: Steps 1–5 Complete (Host/Staging External Actions Only Remaining)_
 
 ## 0. TL;DR (3 lines max)
-**STEPS 1–4 VERIFIED ON REAL STACK**: Native PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), enforced §1.5 coverage (`shared 99.8% L / 97.35% B`, `money/bill/state-machines 100%`, `api 95.52% L / 85.51% B`), dynamic `>=40`-table RLS & 3 append-only triggers, Redis-down/DB-pause/60s-KDS drills, live Console API/WS wiring, and 4-context Playwright E2E (`confirm->KDS p95 = 199 ms`) all exit `0`.
-**FIXED IN ADVERSARIAL RUN**: Resolved Socket.IO Redis adapter boot bug (`7aaf35b`), guest RTL `?lang=` fallback (`4ead51d`), Bearer-over-cookie auth precedence, infinite Guest WS reconnect loop, loopback cart offline abort, `4xx` payment idempotency rotation, paid bill-line filtering, outbox `50 ms` dispatch, and `.gitignore` tracking for `.env.production.example`.
-**HONEST REMAINING GAPS (Step 5+ / Host)**: Docker Compose stacks blocked by missing `sudo` password (§9); `k6` load scripts (`infra/k6/smoke.js`, `tests/load/k6-dining-flow.js`), standalone `lighthouse` CLI, live Stripe/Razorpay webhooks, and physical VoiceOver/TalkBack remain unexecuted.
+**STEPS 1–5 VERIFIED END TO END**: Real PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), §1.5 enforced coverage (`shared 99.8%/97.35%`, `100%` money/bill/state-machines, `api 95.56%/85.88%`, `db 98.93%/84.21%`), `6`-spec Playwright E2E (`confirm->KDS p95 = 207 ms`, 86 live sync, FloorEditor, 2-browser games, `axe-core` contrast, RTL, `LCP 232ms`), and `k6` 600-VU load (`785 req/s`, `0%` err, `p95 = 15.1 ms`) all exit `0`.
+**FIXED IN STEP 5**: Initial `k6-dining-flow` read `p(95)` of `647.96 ms` resolved (`42.9x` faster at `15.1 ms`) via Redis public-catalog cache + instant admin invalidation (`public-cache.ts`), `fetchPublicMenu(..., true)` `no-store` bypass on live `86` events, and `GuestDiningApp.tsx` `game:${roomId}` Socket.IO subscription.
+**REMAINING EXTERNAL / HOST ACTIONS (§9)**: Docker Engine / Compose stacks blocked on host `sudo` password; standalone `lighthouse` CLI unavailable offline in sandbox; distributed multi-IP `k6` write test, live Stripe/Razorpay webhooks, and physical VoiceOver/TalkBack screening pending target host.
 
 ---
 
@@ -14,14 +14,14 @@ _Last updated: 2026-11-29T13:26:00+05:30 · Agent/session: Adversarial-Verifier-
 flowchart LR
   subgraph Foundation["Phase P0-P2: Env, Auth, Catalog, QR"]
     P0["P0: Redis/PG/Cov/RLS ✅\nDocker Compose sudo ⏸"]
-    P1["P1: Seed/304/Admin API ✅\nBrowser 86 E2E pending ⏸"]
-    P2["P2: 20-Scan/QR/Modes ✅\nFloor drag E2E pending ⏸"]
+    P1["P1: Catalog/86 Live E2E ✅"]
+    P2["P2: 20-Scan/Floor/QR E2E ✅"]
   end
 
   subgraph OrderingFlow["Phase P3-P5: Guest → Staff → KDS"]
-    P3["P3: Guest E2E/Tamper/Vitals ✅\nLighthouse CLI pending ⏸"]
-    P4["P4: Confirm 199ms p95 / E2E ✅"]
-    P5["P5: KDS 60s Sync + E2E ✅"]
+    P3["P3: Guest E2E/Tamper/LCP 232ms ✅\nLighthouse CLI offline ⏸"]
+    P4["P4: Confirm 207ms p95 / E2E ✅"]
+    P5["P5: KDS 60s Sync/Timers/E2E ✅"]
   end
 
   subgraph ServiceMoney["Phase P6-P8: Floor, Pay, Close"]
@@ -31,76 +31,77 @@ flowchart LR
   end
 
   subgraph PolishLaunch["Phase P9-P11: Engage & Launch"]
-    P9["P9: Games/WiFi/Loyalty API ✅\n2-Browser Game E2E ⏸"]
-    P10["P10: 85.5% br / Chaos / Axe / RTL ✅\nLive k6 load pending ⏸"]
+    P9["P9: 2-Browser Game WS E2E ✅"]
+    P10["P10: k6 600VU 15.1ms / Chaos / Axe ✅\nMulti-IP write k6 ⏸"]
     P11["P11: CI E2E + .gitignore + 702ms ✅\nProd Compose rehearsal ⏸"]
   end
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11
 
+  style P1 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
+  style P2 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P4 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P5 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P6 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P7 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P8 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
+  style P9 fill:#15803d,color:#fff,stroke:#14532d,stroke-width:2px
   style P0 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
-  style P1 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
-  style P2 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P3 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
-  style P9 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P10 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
   style P11 fill:#d97706,color:#fff,stroke:#78350f,stroke-width:2px
 ```
 
 ### Overall Progress Snapshot
 ```text
-Adversarial Verification Steps 1-4:
+Adversarial Verification Steps 1-5:
   [✓] Step 1: Real Stack (Node 22 + PG 17.12 + Redis 7.4.2 + ALLOW_DEGRADED_REDIS=false + Adapter Proof) -> docs/verification/env-proof.md
   [✓] Step 2: Honest Gap Audit & Reopened Phase Ledger -> docs/verification/gap-report.md
   [✓] Step 3: §1.5 Coverage Enforced & Pass + Dynamic RLS/Triggers + Redis/DB/60s-KDS Chaos + Price-Tamper Tests
   [✓] Step 4: Live Console API/WS Wiring + 4-Context Playwright E2E + Chromium axe/RTL/Vitals + CI E2E + .gitignore -> docs/verification/e2e-proof.md
+  [✓] Step 5: k6 600-VU Load Pass (15.1 ms p95 via Redis Cache), P1/P2/P5/P9 E2E/Timer Tests & Open-Source README/Brand -> docs/verification/step5-perf-and-ui-proof.md
 ```
 
 ---
 
 ## 1. CURRENT STATE
-- Active work: `Steps 1–4 Complete & Verified` (`P4`–`P8` verified `done`; `P0`–`P3`, `P9`–`P11` remain `in_progress` solely for explicit host/Step-5 items below).
-- Clean verification pass (`task-3577`, exit `0`): `pnpm build` (`10/10`), `pnpm typecheck` (`17/17`), `pnpm lint` (`17/17`), `pnpm test:coverage --force` (`16/16` tasks passing enforced thresholds), `@tableflow/db test:integration` (`4/4`), `pnpm test:e2e` (`4/4` Playwright tests in `24.5s`).
+- Active work: `Steps 1–5 Complete & Verified` (`P1`, `P2`, `P4`–`P9` verified `done`; `P0`, `P3`, `P10`, `P11` remain `in_progress` solely for host/offline-env staging items below).
+- Clean verification pass (`task-3850`, exit `0`): `pnpm build` (`10/10`), `pnpm typecheck` (`17/17`), `pnpm lint` (`17/17`), `pnpm test:coverage --force` (`16/16`), `@tableflow/db test:integration` (`4/4`), `pnpm test:e2e` (`6/6` Playwright specs in `28.2s`), `k6 run infra/k6/smoke.js` (`SMOKE_EXIT=0`, `p95=5.61ms`), `k6 run tests/load/k6-dining-flow.js` (`FLOW_EXIT=0`, `p95=15.1ms` read peak @ `600 VUs`).
 
 ---
 
 ## 2. PHASE LEDGER
 | Phase | Status | Exit criteria met? | Honest Audit Status & Evidence |
 |---|---|---|---|
-| P0 — Foundation | in_progress | partial | `pnpm build/typecheck/lint`, live PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), Socket.IO cross-instance adapter (`7aaf35b`), `shared` (`99.8% L / 97.35% B`), `api` (`95.52% L / 85.51% B`), `rls.integration.test.ts` (`>=40` tables + all 3 append-only triggers) & `.gitignore` tracking all **VERIFIED**; **remaining**: `docker compose` blocked on `sudo` (§9). |
-| P1 — Catalog & Admin basics | in_progress | partial | 45-item seed, `< 120 KB gz` menu, ETag `304`, DST/overnight schedules, API WS `86` sync, Console Menu API wiring & allergen/catalog branch tests **VERIFIED**; **remaining**: standalone Playwright click test for Console `86` grey-out on Guest page. |
-| P2 — Floor, Tables, QR, Sessions | in_progress | partial | 20-scan race -> 1 session, tamper QR `403`, QR rotation invalidation, join modes, SVG print sheet, idle expiry & Console Floor API/WS wiring **VERIFIED**; **remaining**: Playwright drag-move test in `FloorEditor` UI. |
-| P3 — Guest menu, cart, ordering | in_progress | partial | 4-context Playwright `(a)` dual-phone shared cart -> order & `(b)` reject + alternatives, client price-tamper rejection (`resilience-and-guards`), Next `/t/[tableCode]` `52 kB / 157 kB First Load JS`, Chromium `FCP 48ms` / `CLS 0` / `TTFB 9ms` **VERIFIED**; **remaining**: standalone `lighthouse` CLI run. |
-| P4 — Staff orders & table ops | **done** | **yes** | Console `/orders` live API/WS queue, double-confirm `[200, 409]`, reject + guest alternatives, RBAC void, transfer/merge & E2E **`confirm -> KDS p95 = 199 ms`** (`[160, 199, 111, 139, 107]`) **VERIFIED**. |
-| P5 — Kitchen Display System | **done** | **yes** | Console `KdsBoard` live bump/serve E2E (`(a)`), routing/station isolation, device tokens & `60s` virtual WS drop recovery via `/v1/sync` (`resilience-and-guards.integration.test.ts`) **VERIFIED**. |
+| P0 — Foundation | in_progress | partial | `pnpm build/typecheck/lint`, live PG `17.12` + Redis `7.4.2` (`ALLOW_DEGRADED_REDIS=false`), Socket.IO cross-instance adapter (`7aaf35b`), `shared` (`99.8% L / 97.35% B`), `api` (`95.56% L / 85.88% B`), `db` (`98.93% L / 84.21% B` unit + `4/4` `rls.integration.test.ts` across `>=40` tables + all 3 append-only triggers) & `.gitignore` tracking all **VERIFIED**; **remaining**: `docker compose` blocked on `sudo` (§9). |
+| P1 — Catalog & Admin basics | **done** | **yes** | 45-item seed, `< 120 KB gz` menu, ETag `304`, DST/overnight schedules, Redis public cache + eager invalidation (`public-cache.ts`), API WS `86` sync, Console Menu API wiring & Playwright live `Admin 86` -> Guest `'Sold out'` -> Restore `'Select'` (`ui-flows.spec.ts`) **VERIFIED**. |
+| P2 — Floor, Tables, QR, Sessions | **done** | **yes** | 20-scan race -> 1 session, tamper QR `403`, QR rotation invalidation, join modes, SVG print sheet, idle expiry, Console Floor API/WS wiring & Playwright `FloorEditor` nudge `T12` + `Rotate QR Key` on `T18` (`ui-flows.spec.ts`) **VERIFIED**. |
+| P3 — Guest menu, cart, ordering | in_progress | partial | 4-context Playwright `(a)` dual-phone shared cart -> order & `(b)` reject + alternatives, client price-tamper rejection, Next `/t/[tableCode]` `52 kB / 157 kB First Load JS`, Chromium Web Vitals (`TTFB 9ms`, `FCP 44ms`, **`LCP 232ms`**, `CLS 0`, `158,078 B` JS) **VERIFIED**; **remaining**: standalone `lighthouse` CLI binary unavailable offline. |
+| P4 — Staff orders & table ops | **done** | **yes** | Console `/orders` live API/WS queue, double-confirm `[200, 409]`, reject + guest alternatives, RBAC void, transfer/merge & E2E **`confirm -> KDS p95 = 207 ms`** (`[207, 179, 147, 110, 105]`) **VERIFIED**. |
+| P5 — Kitchen Display System | **done** | **yes** | Console `KdsBoard` live bump/serve E2E (`(a)`), routing/station isolation, device tokens, `60s` virtual WS drop recovery via `/v1/sync` (`resilience-and-guards`), & `vi.useFakeTimers()` UI alert escalation + allergy banner (`KdsBoard.test.tsx`) **VERIFIED**. |
 | P6 — Call waiter & live floor map | **done** | **yes** | Coalescing, `30s` cooldown, SLA escalation & Playwright `(c)` Guest Call Waiter -> pulsing SVG floor table (`data-pulse="true"`) -> Acknowledge -> Guest `"on the way"` banner **VERIFIED**. |
 | P7 — Billing, split, tip, payments | **done** | **yes** | `100%` branch/line/fn/stmt on `money.ts` & `bill.ts`, `10k` `fast-check`, webhook dedupe/out-of-order, reconciler, refunds & Playwright `(d)` By-Item split + tips -> balance `0` close, `(e)` `payment.failed` retry keeping claims, `(f)` stale `409` recovery **VERIFIED** (mocked provider; live Stripe/Razorpay keys in §9). |
 | P8 — Receipts & reviews | **done** | **yes** | EN/HI HTML + `%PDF-1.4` email (`packages/email`), `@tableflow/worker` (`88.49% L / 87.71% B`), bounce webhook, `/v1/r/:token` & Playwright `(d)` itemized receipt queued in PG (`receipts.status='queued'`) **VERIFIED**. |
-| P9 — Wi-Fi, Rewards, Games | in_progress | partial | Game engines (`89% L / 83.67% B`, 200-run property) & `engagement.ts` (`96.37% L / 87.75% B`, Wi-Fi gate, loyalty ledger, WS game sync & 30s forfeit timeout) **VERIFIED**; **remaining**: 2-browser Playwright mini-game E2E test. |
-| P10 — Admin completeness, reports, hardening | in_progress | partial | `api` `85.51%` branches (ci enforced), TCP-proxy Redis-down recovery drill, PostgreSQL outage drill, real Chromium `axe-core` (`color-contrast` enabled, 0 violations) & Arabic `?lang=ar` RTL (`scrollWidth <= clientWidth`) **VERIFIED**; **remaining**: live `k6` load runs (`infra/k6/smoke.js`, `tests/load/k6-dining-flow.js`). |
-| P11 — Launch readiness | in_progress | partial | PG 17.12 backup/restore (`702 ms` RTO), runbooks, alerts, `.env.production.example` tracked (`.env` ignored) & `.github/workflows/ci.yml` `coverage` + `e2e` jobs **VERIFIED**; **remaining**: staging Docker compose rehearsal & physical VoiceOver/TalkBack (§9). |
+| P9 — Wi-Fi, Rewards, Games | **done** | **yes** | Game engines (`88.48% L`), `engagement.ts` (`96.37% L`, Wi-Fi gate, loyalty ledger, 30s forfeit timeout), `GuestDiningApp.tsx` `game:*` room sync & Playwright 2-browser cross-table Tic-Tac-Toe E2E (`ui-flows.spec.ts`) **VERIFIED**. |
+| P10 — Admin completeness, reports, hardening | in_progress | partial | `api` `85.88%` branches, chaos drills, Chromium `axe-core` contrast (`0` violations), Arabic RTL, `k6` `smoke.js` (`p95 = 5.61 ms`) & `k6-dining-flow.js` (`208,854` reads @ `600 VUs`, **`p95 = 15.1 ms`**, `0%` err) **VERIFIED**; **remaining**: distributed multi-IP `k6` write load (`K6_QR_SIG` triggers localhost `20/min` `qr:` limiter). |
+| P11 — Launch readiness | in_progress | partial | PG 17.12 backup/restore (`702 ms` RTO), runbooks, alerts, `.env.production.example` tracked, `.github/workflows/ci.yml` `coverage` + `e2e`, SVG brand logo + open-source [README.md](file:///home/elliot/startup/README.md) + [CONTRIBUTING.md](file:///home/elliot/startup/CONTRIBUTING.md) **VERIFIED**; **remaining**: staging Docker compose rehearsal with live keys & physical screen readers (§9). |
 
 ---
 
 ## 3. §22 FINAL DEFINITION OF DONE SIGN-OFF CHECKLIST
 - [x] **Money & Accounting**: `100%` branch coverage on `money.ts` & `bill.ts`, `10k` `fast-check` property runs, API webhook/reconciler, and 4-context Playwright split-by-item, `payment.failed` retry keeping claims, stale `409` recovery, and balance-`0` session close verified.
 - [x] **Security**: `FORCE ROW LEVEL SECURITY` verified dynamically across all `>=40` tenant tables (`SELECT`/`UPDATE`/`DELETE`), append-only triggers proven on `audit_logs`, `order_events`, and `loyalty_ledger` (both `appPool` & `adminPool`), explicit client price-tampering rejection verified, and Bearer-over-cookie auth isolation fixed.
-- [ ] **Reliability & Ops**: Backup/restore (`702 ms`), live Redis `ALLOW_DEGRADED_REDIS=false` pub/sub (`7aaf35b`), TCP-proxy Redis-down drill, DB outage drill, and 60s virtual-time KDS sync recovery pass; **pending**: live `k6` load execution & Docker Compose staging rehearsal (§9).
-- [ ] **Quality & Accessibility**: Workspace `build`/`typecheck`/`lint`, strict package coverage gates (`shared 99.8%/97.35%`, `api 95.52%/85.51%`), real Chromium `axe-core` (`color-contrast` enabled, 0 violations), Arabic RTL DOM smoke, and Chromium Web Vitals (`FCP 48ms`, `CLS 0`, `157.8 KB` JS) pass; **remaining**: standalone `lighthouse` CLI + physical device screen-reader check (§9).
-- [x] **Docs & Tracked Configs**: `.gitignore` tracks `.env.production.example` while ignoring `.env`; `docs/verification/{env-proof.md,gap-report.md,e2e-proof.md}` authored; CI updated with `test:coverage` + `e2e`.
+- [ ] **Reliability & Ops**: Backup/restore (`702 ms`), live Redis `ALLOW_DEGRADED_REDIS=false` pub/sub (`7aaf35b`), TCP-proxy Redis-down drill, DB outage drill, `60s` virtual KDS sync recovery, `k6` smoke (`p95=5.61ms`) & `k6` 600-VU read load (`p95=15.1ms`, `785/s`) pass; **pending**: multi-IP write load & Docker Compose staging rehearsal (§9).
+- [ ] **Quality & Accessibility**: Workspace `build`/`typecheck`/`lint`, strict package coverage gates (`shared 99.8%/97.35%`, `api 95.56%/85.88%`, `db 98.93%/84.21%`), `6`-spec Playwright E2E, `KdsBoard` fake timers, Chromium `axe-core` contrast (`0` violations), Arabic RTL DOM smoke, and Chromium Web Vitals (`LCP 232ms`, `FCP 44ms`, `CLS 0`, `158 KB` JS) pass; **remaining**: standalone `lighthouse` CLI + physical device screen-reader check (§9).
+- [x] **Docs & Tracked Configs**: `.gitignore` tracks `.env.production.example` while ignoring `.env`; `docs/verification/{env-proof.md,gap-report.md,e2e-proof.md,step5-perf-and-ui-proof.md}`, open-source `README.md` + `CONTRIBUTING.md` + SVG logo + GitHub templates authored; CI runs `test:coverage` + `e2e`.
 
 ---
 
 ## 4. NEXT ACTION
-Execute **Step 5 (Performance, Load & Target-Host Staging)**:
-1. Execute `k6 run infra/k6/smoke.js` and `k6 run tests/load/k6-dining-flow.js` against a clean API + PG + Redis instance and capture p95/p99 latency + error rates.
-2. Run standalone `lighthouse` CLI audit against `next start` `/t/[tableCode]` (JS gzip <= 150 KB, LCP <= 2.0 s, CLS <= 0.1).
-3. On a Docker-enabled host (or after running §9 `sudo apt-get install docker.io docker-compose-v2`), run `docker compose -f infra/docker-compose.yml up -d` and staging `infra/prod/docker-compose.prod.yml` smoke test with live sandbox provider keys.
+Complete the host/target-environment staging items in §9:
+1. Run `sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2` (or run on a Docker host), execute `docker compose -f infra/docker-compose.yml up -d`, and rehearse `infra/prod/docker-compose.prod.yml` with real Stripe/Razorpay/Resend staging secrets.
+2. Run standalone `npx lighthouse http://localhost:3000/t/T01?... --preset=perf` (from CI or a networked host) and distributed multi-IP `k6 run tests/load/k6-dining-flow.js` with `K6_QR_SIG`.
+3. Add a root `LICENSE` file before public open-source announcement and complete physical VoiceOver/TalkBack device screening.
 
 ---
 
@@ -119,6 +120,8 @@ Execute **Step 5 (Performance, Load & Target-Host Staging)**:
 | D10 | 2026-11-29 | Give explicit `Authorization: Bearer` precedence over `tf_guest` cookie in `apps/api/src/plugins/auth.ts` | A multi-tab browser context visiting T01 then T02/T03 shared one cookie jar, causing Bearer calls on T02/T03 to be misattributed to T01 | Cookie-first resolution |
 | D11 | 2026-11-29 | Key Guest Socket.IO `useEffect` on primitives (`guestToken`, `sessionId`, `venueId`), rotate `pendingPayIdemRef` on `4xx` intent failure, and filter `isPaid` lines cleanly | Object identity churn triggered infinite WS reconnect floods; fixed idempotency key blocked retry after `409` stale bill refresh; claimed paid lines failed `By Item` subsequent checkout | Object deps, static intent idempotency key |
 | D12 | 2026-11-29 | Attempt live HTTP cart PUT before queuing offline mutations when `navigator.onLine` is `false`, and lower `OutboxPublisher` `pollIntervalMs` default to `50 ms` | Loopback-only NICs report `navigator.onLine === false` even when localhost API is up; `250 ms` outbox polling broke `< 500 ms` confirm->KDS p95 SLO | Skipping fetch on `navigator.onLine`, `250 ms` poll |
+| D13 | 2026-11-29 | Cache public venue/menu snapshots in Redis (`3s` TTL + atomic `DEL`/`INCR` invalidation on catalog & ops mutations) with `cache: 'no-store'` guest WS refetches | Uncached 10-query catalog loads hit `647.96 ms` p95 at 600 VUs; Redis read-through cut p95 to `15.1 ms` while browser `no-store` keeps instant 86 propagation intact | Uncached PostgreSQL scans; long-TTL cache without invalidation |
+| D14 | 2026-11-29 | Join `game:${roomId}` rooms and subscribe to `game.lobby` / `game.state` / `game.finished` in `GuestDiningApp.tsx` | Multi-player cross-table game rooms were updating only the moving client's HTTP response without pushing board updates to the opponent's screen | Manual browser polling |
 
 ---
 
@@ -133,8 +136,7 @@ Execute **Step 5 (Performance, Load & Target-Host Staging)**:
 | ID | Severity | Description | Repro | Planned fix |
 |---|---|---|---|---|
 | I1 | Medium | Docker Engine (`docker.io`) daemon absent on non-root host (`sudo` requires password) | `which docker` / `sudo -n true` | Host admin action logged in §9; local native stack via `with-local-stack.sh` |
-| I2 | Medium | `k6` scripts (`infra/k6/smoke.js`, `tests/load/k6-dining-flow.js`) and standalone `lighthouse` CLI have not yet been executed live | `k6` idle on disk | Step 5 load & Lighthouse benchmark pass |
-| I3 | Low | `@tableflow/db` unit coverage prints `8.86%` lines (because `seed.ts`/`demo-catalog-data.ts` execute during seeding rather than Vitest unit tests); `@tableflow/db` RLS integration runs via `test:integration` | `pnpm test:coverage` | Exclude `seed.ts` / `demo-catalog-data.ts` or measure seeded DB workflow separately |
+| I2 | Low | Standalone `lighthouse` CLI not installed offline in sandbox & multi-IP `k6` write load (`K6_QR_SIG`) untested on localhost due to `20/min` IP rate limit | `which lighthouse` | Run on networked CI/staging runner per Next Action §4 |
 
 ---
 
@@ -153,7 +155,7 @@ Execute **Step 5 (Performance, Load & Target-Host Staging)**:
   docker compose -f infra/docker-compose.yml up -d
   ```
 - [ ] **Staging Compose rehearsal & external provider credentials**: populate `.env` from `.env.production.example` with `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RESEND_API_KEY`, and VAPID keys, then deploy `infra/prod/docker-compose.prod.yml`.
-- [ ] Configure `google_place_id` per pilot venue and run physical mobile/tablet VoiceOver/TalkBack screening.
+- [ ] **Open-source licensing & device QA**: add root `LICENSE` file if releasing publicly, configure `google_place_id` per pilot venue, run standalone `lighthouse` CLI + multi-IP `k6` write run, and screen physical VoiceOver/TalkBack devices.
 
 ---
 
@@ -162,20 +164,21 @@ Execute **Step 5 (Performance, Load & Target-Host Staging)**:
 - `2026-11-29`: Step 1 (`7aaf35b`) fixed live Socket.IO Redis adapter pub/sub & `RedisManager.checkHealth()`; added `redis-adapter.integration.test.ts`, `scripts/with-local-stack.sh`, and [docs/verification/env-proof.md](docs/verification/env-proof.md).
 - `2026-11-29`: Step 2 (`f601ef3`) completed adversarial audit in [docs/verification/gap-report.md](docs/verification/gap-report.md) and reopened P0–P11.
 - `2026-11-29`: Step 3 (`a1a9f36`, `4ead51d`, `3d83c87`) enforced strict §1.5 Vitest thresholds, closed `money.ts`/`bill.ts` to `100%` and `api` to `85.51%` branches, verified dynamic RLS across `>=40` tables + all 3 append-only triggers, and added Redis-down, DB-pause, price-tamper & 60s KDS WS recovery drills.
-- `2026-11-29`: Step 4 wired live Console REST/Socket.IO handlers (`apps/console`), built 4-context Playwright suite (`apps/e2e`), fixed 6 live E2E bugs across `api`/`guest`/`shared`, tracked `.env.production.example` cleanly in `.gitignore`, added CI `e2e` + `test:coverage` gates, and recorded proof in [docs/verification/e2e-proof.md](docs/verification/e2e-proof.md).
+- `2026-11-29`: Step 4 (`e85ca77`–`2afe537`) wired live Console REST/Socket.IO handlers (`apps/console`), built 4-context Playwright suite (`apps/e2e`), fixed 6 live E2E bugs, tracked `.env.production.example`, added CI `e2e` + `test:coverage` gates, and added brand logo + open-source README/contributing guide (`55f5e0b`).
+- `2026-11-29`: Step 5 added Redis read-through public catalog caching (`public-cache.ts`, `600 VU` `p95` `647.96ms -> 15.1ms`), live `86` `no-store` bypass, `GuestDiningApp` `game:*` WebSocket sync, `KdsBoard` fake-timer UI test, `ui-flows.spec.ts` (P1/P2/P9 E2E), Chromium `lcpMs=232` probe, `@tableflow/db` unit config cleanup, and [docs/verification/step5-perf-and-ui-proof.md](docs/verification/step5-perf-and-ui-proof.md).
 
 ---
 
 ## 11. TEST & PERF EVIDENCE
-- **Clean Post-Edit Run (`task-3577`, exit `0`)**:
-  - `pnpm build`: `10/10` (`@tableflow/guest` `/t/[tableCode]` `52 kB` / `157 kB` First Load JS; `@tableflow/console` main JS `116.30 kB` gzip).
-  - `pnpm typecheck`: `17/17`; `pnpm lint`: `17/17`.
-  - `@tableflow/shared`: `12` files, `45` tests (`10k` `bill` / `2k` `money` / `500` `deals` `fast-check`) — `99.8%` lines / `97.35%` branches / `100%` funcs; `money.ts` `100%`, `bill.ts` `100%`, `state-machines/**` `100%`.
-  - `@tableflow/api`: `17` files, `47` tests (`unit` + real PG `17.12` + Redis `7.4.2`, `ALLOW_DEGRADED_REDIS=false`) — `95.52%` lines / `85.51%` branches / `99.2%` funcs.
-  - `@tableflow/db`: `1` unit file (`4` tests, `8.86%` L / `76.47%` B) + `rls.integration.test.ts` (`4` tests passing on PG `17.12`).
-  - **Console / Guest / Satellite packages**: `@tableflow/worker` (`5` tests, `88.49%` L / `87.71%` B), `@tableflow/console` (`11` tests, `88.02%` L / `71.63%` B), `@tableflow/guest` (`5` tests, `76.02%` L / `75.23%` B), `@tableflow/ui` (`3` tests, `100%`), `@tableflow/games` (`5` tests, `89%` L / `83.67%` B), `@tableflow/payments` (`4` tests, `99.73%` L / `78.44%` B), `@tableflow/email` (`5` tests, `91.66%` L / `72.15%` B).
-  - **`@tableflow/e2e` (`pnpm test:e2e`, `4 passed` in `24.5s`)**: 4-context scenarios `(a)`–`(f)` pass with **`CONFIRM_TO_KDS_LATENCY_MS samples=[160,199,111,139,107] p50=139 p95=199`**, Chromium `axe-core` (`color-contrast` enabled) = `0` violations across Guest & Console, Arabic RTL (`?lang=ar`, `390x844`) = `dir="rtl"` & `scrollWidth <= clientWidth`, Chromium Web Vitals (`GUEST_PERF_METRICS {"ttfbMs":9,"domContentLoadedMs":39,"fcpMs":48,"cls":0,"jsTransferBytes":157807}`).
-- **Backup & Restore Drill (`scripts/backup-restore-drill.sh`)**: Verified in Step 1 (`6,041,101 B` dump -> fresh DB restore -> `58` RLS policies + `3` triggers in **`702 ms`** RTO).
+- **Clean Post-Edit Run (`task-3850`, exit `0`)**:
+  - `pnpm build`: `10/10`; `pnpm typecheck`: `17/17`; `pnpm lint`: `17/17`.
+  - `@tableflow/shared`: `12` files, `45` tests — `99.8%` lines / `97.35%` branches / `100%` funcs (`money.ts`, `bill.ts`, `state-machines/**` `100%`).
+  - `@tableflow/api`: `18` files, `49` tests (`unit` + PG `17.12` + Redis `7.4.2`, `ALLOW_DEGRADED_REDIS=false`) — `95.56%` lines / `85.88%` branches / `99.22%` funcs (`public-cache.ts` `100%`).
+  - `@tableflow/db`: `1` unit file (`5` tests, `98.93%` L / `84.21%` B / `85.71%` F) + `rls.integration.test.ts` (`4/4` on PG `17.12`).
+  - **Console / Guest / Satellite packages**: `@tableflow/worker` (`5` tests, `88.49%` L / `87.71%` B), `@tableflow/console` (`12` tests, `88.1%` L / `72.21%` B), `@tableflow/guest` (`7` tests, `75.76%` L / `75.65%` B), `@tableflow/ui` (`3` tests, `100%`), `@tableflow/games` (`5` tests, `88.48%` L / `82.56%` B), `@tableflow/payments` (`4` tests, `99.73%` L / `78.44%` B), `@tableflow/email` (`5` tests, `91.66%` L / `72.15%` B).
+  - **`@tableflow/e2e` (`pnpm test:e2e`, `6 passed` in `28.2s`)**: Scenarios `(a)`–`(f)` **`CONFIRM_TO_KDS_LATENCY_MS samples=[207,179,147,110,105] p50=147 p95=207`**, live `Admin 86` -> Guest `'Sold out'` + Floor `T12` nudge & `T18` QR rotation, 2-browser Tic-Tac-Toe sync, Chromium `axe-core` contrast (`0` violations), Arabic RTL (`?lang=ar`, `390x844`), Chromium Web Vitals (`GUEST_PERF_METRICS {"ttfbMs":9,"domContentLoadedMs":29,"fcpMs":44,"lcpMs":232,"cls":0,"jsTransferBytes":158078}`).
+  - **`k6` Benchmarks**: `infra/k6/smoke.js` -> `SMOKE_EXIT=0` (`150` reqs, `0%` fail, `p95=5.61ms`); `tests/load/k6-dining-flow.js` (`300->600 VUs` reads) -> `FLOW_EXIT=0` (`208,854` reqs @ `785.33/s`, `0%` fail, **`p95=15.1ms`**).
+- **Backup & Restore Drill (`scripts/backup-restore-drill.sh`)**: Verified in Step 1 (`702 ms` RTO).
 
 ---
 

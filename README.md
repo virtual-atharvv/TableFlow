@@ -194,17 +194,19 @@ Seeded development accounts (`Spice & Co.`, password `TableFlowDevPass123!`):
 
 TableFlow maintains adversarial verification logs and automated CI enforcement in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
-- **Enforced Coverage ([docs/verification/e2e-proof.md](docs/verification/e2e-proof.md))**:
+- **Enforced Coverage ([docs/verification/e2e-proof.md](docs/verification/e2e-proof.md), [docs/verification/step5-perf-and-ui-proof.md](docs/verification/step5-perf-and-ui-proof.md))**:
   - `@tableflow/shared`: `99.8%` lines / `97.35%` branches / `100%` functions (`100%` enforced across `money.ts`, `bill.ts`, and `state-machines/**`)
-  - `@tableflow/api`: `95.52%` lines / `85.51%` branches / `99.2%` functions under live PostgreSQL + Redis (`ALLOW_DEGRADED_REDIS=false`)
-  - Satellite & frontend coverage gates (`>= 70%`): `@tableflow/worker`, `@tableflow/console`, `@tableflow/guest`, `@tableflow/ui`, `@tableflow/games`, `@tableflow/payments`, `@tableflow/email`
-- **Multi-Tenant RLS & Triggers**: Verified dynamically across `>= 40` tenant-scoped tables and append-only triggers (`audit_logs`, `order_events`, `loyalty_ledger`) under both `tableflow_app` and privileged DB roles.
-- **4-Context Playwright E2E (`pnpm test:e2e`)**: Concurrent Guest A, Guest B, Waiter, and Kitchen browser contexts exercising shared cart ordering, `Confirm -> KDS` (`p95 = 199 ms < 500 ms` SLO), item rejection alternatives, live floor Waiter call pulses, itemized split bills + tips, `payment.failed` retry keeping claims, stale `409` recovery, and PostgreSQL settlement verification, plus real Chromium `axe-core` contrast scans and `?lang=ar` RTL layout checks.
+  - `@tableflow/api`: `95.56%` lines / `85.88%` branches / `99.22%` functions under live PostgreSQL + Redis (`ALLOW_DEGRADED_REDIS=false`)
+  - Satellite, DB & frontend coverage gates: `@tableflow/db` (`98.93%` L / `84.21%` B unit), `@tableflow/worker` (`88.49%` / `87.71%`), `@tableflow/console`, `@tableflow/guest`, `@tableflow/ui`, `@tableflow/games`, `@tableflow/payments`, `@tableflow/email`
+- **Multi-Tenant RLS & Triggers**: Verified dynamically across `>= 40` tenant-scoped tables and append-only triggers (`audit_logs`, `order_events`, `loyalty_ledger`) under both `tableflow_app` and privileged DB roles (`4/4` integration passing).
+- **6-Spec Playwright E2E (`pnpm test:e2e`)**: Concurrent Guest A, Guest B, Waiter, and Kitchen browser contexts exercising shared cart ordering, `Confirm -> KDS` (`p95 = 207 ms < 500 ms` SLO), item rejection alternatives, live floor Waiter call pulses, Admin `86` real-time sync, FloorEditor table/QR ops, 2-browser cross-table Tic-Tac-Toe sync, itemized split bills + tips, `payment.failed` retry keeping claims, stale `409` recovery, PostgreSQL settlement verification, real Chromium `axe-core` contrast scans (`0` violations), `?lang=ar` RTL layout, and Chromium Web Vitals (`LCP 232 ms`, `FCP 44 ms`, `CLS 0`).
+- **Load & DR Proof**: `k6` `infra/k6/smoke.js` (`p95 = 5.61 ms`, `0%` err) and `tests/load/k6-dining-flow.js` up to `600 VUs` (`208,854` read requests at `785 req/s`, **`p95 = 15.1 ms`**, `0%` failed via Redis public catalog caching).
 - **Audit Trail**:
   - [docs/verification/env-proof.md](docs/verification/env-proof.md) — Live PostgreSQL + Redis adapter & backup/restore drill (`702 ms` RTO)
-  - [docs/verification/gap-report.md](docs/verification/gap-report.md) — Honest phase ledger & remaining staging/k6/Docker items
-  - [docs/verification/e2e-proof.md](docs/verification/e2e-proof.md) — Clean post-edit coverage & 4-context Playwright results
-  - [Mind.md](Mind.md) — Live project progress graph, decisions (`D1`–`D12`) & human actions
+  - [docs/verification/gap-report.md](docs/verification/gap-report.md) — Honest phase ledger & remaining staging items
+  - [docs/verification/e2e-proof.md](docs/verification/e2e-proof.md) — 4-context Playwright & Chromium accessibility/RTL results
+  - [docs/verification/step5-perf-and-ui-proof.md](docs/verification/step5-perf-and-ui-proof.md) — Live `k6` load optimization & P1/P2/P5/P9 verification
+  - [Mind.md](Mind.md) — Live project progress graph, decisions (`D1`–`D14`) & human actions
 
 ---
 

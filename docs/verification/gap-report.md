@@ -100,9 +100,17 @@ See [docs/verification/e2e-proof.md](file:///home/elliot/startup/docs/verificati
 - **Chaos & server guard integration drills**: `apps/api/src/__tests__/resilience-and-guards.integration.test.ts` proves mid-flight TCP-proxy Redis outage -> `/readyz` recovery, PostgreSQL error/pause drill -> recovery, server-side ignoring of forged client cart/order prices + `409` idempotency mismatch, and 60s virtual-time KDS WS drop recovery via `/v1/sync`.
 - **Live Console API/WS wiring + 4-context Playwright E2E + Chromium a11y/RTL/Web Vitals**: Scenarios `(a)`–`(f)` pass (`CONFIRM_TO_KDS_LATENCY_MS samples=[160,199,111,139,107] p50=139 p95=199`), real Chromium `axe-core` with `color-contrast` enabled passes (`0` violations), Arabic `?lang=ar` RTL renders `dir="rtl"` without horizontal overflow, Chromium `/t/[tableCode]` Web Vitals (`FCP 48ms`, `CLS 0`, `TTFB 9ms`, `157,807 B` JS), and `.gitignore` + `.github/workflows/ci.yml` (`test:coverage` + `e2e`) are updated.
 
-### Still Unverified / Host-Blocked (Step 5+ Scope)
+### Still Unverified / Host-Blocked (External Staging Scope)
 - **Docker Engine / Compose stacks (`infra/docker-compose.yml`, `infra/prod/docker-compose.prod.yml`)**: blocked on this non-root Debian 13 host without `sudo` password (logged in `Mind.md -> HUMAN ACTIONS NEEDED`).
-- **Live `k6` load & soak execution**: `k6 v2.4.0` is installed, but `infra/k6/smoke.js` and `tests/load/k6-dining-flow.js` have not been executed against a running API.
-- **Full `lighthouse` CLI audit**: Chromium CDP Web Vitals were measured (`FCP 48ms`, `CLS 0`), whereas standalone `lighthouse` CLI was not run.
+- **Multi-IP `k6` write benchmark (`K6_QR_SIG`)**: Step 5 ran `infra/k6/smoke.js` (`p95 = 5.61ms`) and `tests/load/k6-dining-flow.js` read load (`208,854` reqs at `785 req/s`, `p95 = 15.1ms` after Redis catalog caching; `FLOW_EXIT=0`); write-path QR resolve benchmark was omitted on localhost due to the `20 req/min` per-IP limiter (`qr:${request.ip}`).
+- **Standalone `lighthouse` CLI audit**: Chromium CDP Web Vitals were measured (`lcpMs=232`, `fcpMs=44`, `cls=0`, `ttfbMs=9`, `jsTransferBytes=158078`), whereas standalone `lighthouse` CLI is unavailable offline in this sandbox.
 - **Live payment/email webhooks & device screening**: live Stripe/Razorpay test webhooks (`B2`) and physical mobile/tablet VoiceOver/TalkBack remain for staging (`Mind.md -> HUMAN ACTIONS NEEDED`).
-- **Browser-level Playwright E2E coverage for P1 (`86` admin toggle), P2 (`FloorEditor` drag/move), P9 (2-player games), and `KdsBoard` fake-timer alert UI**: covered via API/Socket.IO integration and unit tests, not yet standalone Playwright clicks.
+
+---
+
+## Addendum 2: Step 5 Perf & Remaining UI Flows Closed (2026-11-29)
+
+See [docs/verification/step5-perf-and-ui-proof.md](file:///home/elliot/startup/docs/verification/step5-perf-and-ui-proof.md) (`task-3850`, `exit 0`):
+- **Live `k6` smoke & 600-VU dining load**: initial uncached run (`task-3705`) hit `p(95) = 647.96 ms`; adding Redis short-TTL read-through cache + mutation invalidation (`apps/api/src/lib/public-cache.ts`) dropped `p(95)` to **`15.1 ms`** (`208,854` reqs, `785 req/s`, `0.00%` failed).
+- **Playwright P1 `86` / P2 `FloorEditor` / P9 `2-Browser Games` (`ui-flows.spec.ts`, `6 passed`)**: verified live Console->Guest 86 grey-out (`cache: 'no-store'` fix), Floor table coordinate update & QR rotation (`table_qr_keys.key_version`), and 2-browser cross-table Tic-Tac-Toe real-time Socket.IO synchronization (`GuestDiningApp.tsx` `game:*` room wiring).
+- **`KdsBoard` fake-timer UI escalation (`KdsBoard.test.tsx`)** & **`@tableflow/db` coverage (`98.93%` L / `84.21%` B)** verified cleanly.
