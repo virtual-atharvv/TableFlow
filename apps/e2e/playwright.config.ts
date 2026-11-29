@@ -1,0 +1,88 @@
+import path from 'node:path';
+import { defineConfig, devices } from '@playwright/test';
+
+const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
+
+const sharedEnv: Record<string, string> = {
+  NODE_ENV: 'test',
+  DATABASE_URL:
+    process.env['DATABASE_URL'] ??
+    'postgresql://tableflow_app:tableflow_app@127.0.0.1:5432/tableflow',
+  DIRECT_DATABASE_URL:
+    process.env['DIRECT_DATABASE_URL'] ??
+    'postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow',
+  REDIS_URL: process.env['REDIS_URL'] ?? 'redis://127.0.0.1:6379',
+  ALLOW_DEGRADED_REDIS: 'false',
+  API_HOST: '0.0.0.0',
+  API_PORT: '4000',
+  API_PUBLIC_URL: 'http://localhost:4000',
+  GUEST_PUBLIC_URL: 'http://localhost:3000',
+  CONSOLE_PUBLIC_URL: 'http://localhost:5173',
+  NEXT_PUBLIC_API_URL: 'http://localhost:4000',
+  VITE_API_URL: 'http://localhost:4000',
+  PAYMENT_PROVIDER_DEFAULT: 'mock',
+  EMAIL_PROVIDER: 'mailpit',
+  EMAIL_FROM: 'TableFlow <no-reply@example.com>',
+  LOG_LEVEL: 'warn',
+  JWT_ACCESS_SECRET:
+    process.env['JWT_ACCESS_SECRET'] ??
+    'ci-test-access-secret-must-be-at-least-32-chars-long-001',
+  JWT_REFRESH_SECRET:
+    process.env['JWT_REFRESH_SECRET'] ??
+    'ci-test-refresh-secret-must-be-at-least-32-chars-long-002',
+  GUEST_SESSION_SECRET:
+    process.env['GUEST_SESSION_SECRET'] ??
+    'ci-test-guest-secret-must-be-at-least-32-chars-long-003',
+  QR_KEY_ENCRYPTION_KEY:
+    process.env['QR_KEY_ENCRYPTION_KEY'] ?? 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
+  DATA_ENCRYPTION_KEY:
+    process.env['DATA_ENCRYPTION_KEY'] ?? 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
+};
+
+export default defineConfig({
+  testDir: './src',
+  timeout: 60_000,
+  expect: {
+    timeout: 15_000,
+  },
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: [['list'], ['json', { outputFile: 'test-results/results.json' }]],
+  use: {
+    viewport: { width: 1280, height: 800 },
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
+  webServer: [
+    {
+      command: 'node dist/server.js',
+      cwd: path.join(ROOT_DIR, 'apps/api'),
+      url: 'http://localhost:4000/readyz',
+      reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
+      timeout: 30_000,
+      env: sharedEnv,
+    },
+    {
+      command: './node_modules/.bin/next start -p 3000 -H localhost',
+      cwd: path.join(ROOT_DIR, 'apps/guest'),
+      url: 'http://localhost:3000',
+      reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
+      timeout: 30_000,
+      env: sharedEnv,
+    },
+    {
+      command: './node_modules/.bin/vite preview --port 5173 --strictPort --host localhost',
+      cwd: path.join(ROOT_DIR, 'apps/console'),
+      url: 'http://localhost:5173',
+      reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
+      timeout: 30_000,
+      env: sharedEnv,
+    },
+  ],
+});

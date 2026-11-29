@@ -1,0 +1,8 @@
+{
+  "extends": "@tableflow/config/tsconfig.node.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["src/**/*.ts", "playwright.config.ts"]
+}
