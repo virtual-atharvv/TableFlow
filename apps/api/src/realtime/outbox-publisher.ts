@@ -1,4 +1,4 @@
-import type pg from 'pg';
+import pg from 'pg';
 import type { Logger } from 'pino';
 import type { Server as SocketIOServer } from 'socket.io';
 import { EventEnvelopeSchema } from '@tableflow/shared';
@@ -6,16 +6,39 @@ import { withSystemDb } from '@tableflow/db';
 import type { MetricsRegistry } from '../lib/metrics.js';
 
 const OUTBOX_NOTIFY_CHANNEL = 'tableflow_outbox';
+const POOLED_URL_PATTERN = /(pgbouncer|pooler|:6543(?:\b|\/|$))/i;
+
+export function isPooledDatabaseUrl(connectionString: string): boolean {
+  return POOLED_URL_PATTERN.test(connectionString);
+}
+
+export interface OutboxListenerOptions {
+  readonly databaseUrl?: string | undefined;
+  readonly directDatabaseUrl?: string | undefined;
+}
+
+type ListenerHandle = {
+  readonly query: pg.PoolClient['query'];
+  attach(
+    onNotification: (msg: pg.Notification) => void,
+    onError: (err: Error) => void,
+    onEnd: () => void,
+  ): () => void;
+  dispose(destroyOnError?: boolean): Promise<void>;
+};
 
 export class OutboxPublisher {
   private timer: NodeJS.Timeout | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
-  private listenerClient: pg.PoolClient | null = null;
+  private listenerClient: ListenerHandle | null = null;
   private connectingListener: Promise<void> | null = null;
   private running = false;
   private stopped = false;
   private pendingWakeup = false;
   private listening = false;
+  private listenerPid: number | null = null;
+  private reconnectAttempt = 0;
+  private reconnectCount = 0;
 
   constructor(
     private readonly pool: pg.Pool,
@@ -23,29 +46,85 @@ export class OutboxPublisher {
     private readonly metrics: MetricsRegistry,
     private readonly logger: Logger,
     private readonly pollIntervalMs = 1000,
+    private readonly listenerOptions?: OutboxListenerOptions,
   ) {}
 
-  getListenerStatus(): { readonly listening: boolean; readonly pollIntervalMs: number } {
+  getListenerStatus(): {
+    readonly listening: boolean;
+    readonly pollIntervalMs: number;
+    readonly listenerPid: number | null;
+    readonly reconnectCount: number;
+  } {
     return {
       listening: this.listening,
       pollIntervalMs: this.pollIntervalMs,
+      listenerPid: this.listenerPid,
+      reconnectCount: this.reconnectCount,
     };
   }
+
+  private async openListenerHandle(): Promise<ListenerHandle> {
+    const directUrl = this.listenerOptions?.directDatabaseUrl;
+    if (directUrl !== undefined && directUrl.length > 0) {
+      const directClient = new pg.Client({ connectionString: directUrl });
+      await directClient.connect();
+      return {
+        query: directClient.query.bind(directClient),
+        attach(onNotification, onError, onEnd) {
+          directClient.on('notification', onNotification);
+          directClient.on('error', onError);
+          directClient.on('end', onEnd);
+          return () => {
+            directClient.removeListener('notification', onNotification);
+            directClient.removeListener('error', onError);
+            directClient.removeListener('end', onEnd);
+          };
+        },
+        async dispose() {
+          await directClient.end().catch(() => undefined);
+        },
+      };
+    }
+
+    const poolClient = await this.pool.connect();
+    let released = false;
+    return {
+      query: poolClient.query.bind(poolClient),
+      attach(onNotification, onError, onEnd) {
+        poolClient.on('notification', onNotification);
+        poolClient.on('error', onError);
+        poolClient.on('end', onEnd);
+        return () => {
+          poolClient.removeListener('notification', onNotification);
+          poolClient.removeListener('error', onError);
+          poolClient.removeListener('end', onEnd);
+        };
+      },
+      async dispose(destroyOnError = false) {
+        if (released) return;
+        released = true;
+        poolClient.release(destroyOnError);
+      },
+    };
+  }
+
+  private detachListeners: (() => void) | null = null;
 
   private async connectListener(): Promise<void> {
     if (this.isStopped() || this.listenerClient !== null) {
       return;
     }
-    let client: pg.PoolClient | undefined;
+    let handle: ListenerHandle | undefined;
     try {
-      const connectedClient = await this.pool.connect();
-      client = connectedClient;
+      const connectedHandle = await this.openListenerHandle();
+      handle = connectedHandle;
       if (this.isStopped()) {
-        connectedClient.release();
+        await connectedHandle.dispose();
         return;
       }
 
-      const onNotification = (msg: { channel: string }) => {
+      let detach = (): void => {};
+      const onNotification = (msg: pg.Notification) => {
         if (msg.channel !== OUTBOX_NOTIFY_CHANNEL || this.isStopped()) {
           return;
         }
@@ -56,36 +135,50 @@ export class OutboxPublisher {
         void this.flushOnce();
       };
 
-      const onError = (err: Error) => {
+      const handleDisconnect = (reason: string) => {
         this.listening = false;
-        this.logger.warn({ err: err.message }, 'Outbox LISTEN client error; reconnecting');
-        if (this.listenerClient === connectedClient) {
+        this.listenerPid = null;
+        if (this.listenerClient === connectedHandle) {
           this.listenerClient = null;
-          connectedClient.removeListener('notification', onNotification);
-          connectedClient.removeListener('error', onError);
-          connectedClient.release(true);
+          this.detachListeners = null;
+          detach();
+          void connectedHandle.dispose(true);
         }
-        this.scheduleReconnect();
+        if (!this.isStopped()) {
+          this.reconnectCount += 1;
+          this.logger.warn({ reason }, 'Outbox LISTEN connection dropped; scheduling jittered reconnect');
+          this.scheduleReconnect();
+        }
       };
 
-      connectedClient.on('notification', onNotification);
-      connectedClient.on('error', onError);
-      await connectedClient.query(`LISTEN ${OUTBOX_NOTIFY_CHANNEL}`);
+      const onError = (err: Error) => {
+        handleDisconnect(err.message);
+      };
+      const onEnd = () => {
+        handleDisconnect('connection ended');
+      };
+
+      detach = connectedHandle.attach(onNotification, onError, onEnd);
+      await connectedHandle.query(`LISTEN ${OUTBOX_NOTIFY_CHANNEL}`);
+      const pidRes = await connectedHandle.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
       if (this.isStopped()) {
-        connectedClient.removeListener('notification', onNotification);
-        connectedClient.removeListener('error', onError);
-        await connectedClient.query(`UNLISTEN ${OUTBOX_NOTIFY_CHANNEL}`).catch(() => undefined);
-        connectedClient.release();
+        detach();
+        await connectedHandle.query(`UNLISTEN ${OUTBOX_NOTIFY_CHANNEL}`).catch(() => undefined);
+        await connectedHandle.dispose();
         return;
       }
 
-      this.listenerClient = connectedClient;
+      this.listenerClient = connectedHandle;
+      this.detachListeners = detach;
+      this.listenerPid = pidRes.rows[0]?.pid ?? null;
       this.listening = true;
+      this.reconnectAttempt = 0;
       void this.flushOnce();
     } catch (err) {
       this.listening = false;
-      if (client !== undefined) {
-        client.release(true);
+      this.listenerPid = null;
+      if (handle !== undefined) {
+        await handle.dispose(true);
       }
       this.logger.warn(
         { err: err instanceof Error ? err.message : String(err) },
@@ -99,6 +192,10 @@ export class OutboxPublisher {
     if (this.isStopped() || this.reconnectTimer !== null) {
       return;
     }
+    const baseMs = Math.min(200 * 2 ** this.reconnectAttempt, 4000);
+    const jitterMs = Math.floor(Math.random() * 150);
+    const delayMs = baseMs + jitterMs;
+    this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (!this.isStopped()) {
@@ -106,7 +203,7 @@ export class OutboxPublisher {
           this.connectingListener = null;
         });
       }
-    }, 1000);
+    }, delayMs);
   }
 
   start(): void {
@@ -114,6 +211,21 @@ export class OutboxPublisher {
       return;
     }
     this.stopped = false;
+    this.reconnectAttempt = 0;
+    const dbUrl = this.listenerOptions?.databaseUrl;
+    const directUrl = this.listenerOptions?.directDatabaseUrl;
+    if (dbUrl !== undefined && isPooledDatabaseUrl(dbUrl)) {
+      this.logger.warn(
+        {
+          hasDirectFallback: directUrl !== undefined && directUrl.length > 0 && !isPooledDatabaseUrl(directUrl),
+        },
+        'OUTBOX_LISTEN_POOLED_URL: DATABASE_URL looks pooled (pgbouncer / pooler host / port 6543); PostgreSQL LISTEN/NOTIFY requires a direct non-pooled session connection',
+      );
+    } else if (directUrl !== undefined && isPooledDatabaseUrl(directUrl)) {
+      this.logger.warn(
+        'OUTBOX_LISTEN_POOLED_URL: DIRECT_DATABASE_URL itself looks pooled (pgbouncer / pooler host / port 6543); PostgreSQL LISTEN/NOTIFY requires a direct non-pooled connection',
+      );
+    }
     this.connectingListener = this.connectListener().finally(() => {
       this.connectingListener = null;
     });
@@ -128,6 +240,7 @@ export class OutboxPublisher {
     this.stopped = true;
     this.pendingWakeup = false;
     this.listening = false;
+    this.listenerPid = null;
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
@@ -144,11 +257,12 @@ export class OutboxPublisher {
     }
     if (this.listenerClient !== null) {
       const c = this.listenerClient;
+      const detach = this.detachListeners;
       this.listenerClient = null;
-      c.removeAllListeners('notification');
-      c.removeAllListeners('error');
+      this.detachListeners = null;
+      detach?.();
       await c.query(`UNLISTEN ${OUTBOX_NOTIFY_CHANNEL}`).catch(() => undefined);
-      c.release();
+      await c.dispose();
     }
   }
 
@@ -181,7 +295,7 @@ export class OutboxPublisher {
                FROM outbox_events
                WHERE published_at IS NULL
                ORDER BY seq ASC
-               LIMIT 100
+               LIMIT 500
                FOR UPDATE SKIP LOCKED`,
             );
 
@@ -227,7 +341,7 @@ export class OutboxPublisher {
             return publishedIds.length;
           });
           totalPublished += batchPublished;
-          if (batchPublished < 100) {
+          if (batchPublished < 500) {
             break;
           }
         }

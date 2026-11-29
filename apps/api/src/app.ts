@@ -260,7 +260,10 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     logger,
   });
 
-  const outboxPublisher = new OutboxPublisher(pool, io, metrics, logger);
+  const outboxPublisher = new OutboxPublisher(pool, io, metrics, logger, 1000, {
+    databaseUrl: env.DATABASE_URL,
+    directDatabaseUrl: env.DIRECT_DATABASE_URL,
+  });
   if (options.skipRealtime !== true) {
     outboxPublisher.start();
   }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const MAX_GUEST_MENU_JS_GZ_BYTES = 150 * 1024; // 153,600 B (§14 budget)
+const MAX_GUEST_MENU_JS_GZ_BYTES = 150_000; // 150 KB SI strict budget
 const nextDir = path.resolve(import.meta.dirname, '../apps/guest/.next');
 const manifestPath = path.join(nextDir, 'app-build-manifest.json');
 
