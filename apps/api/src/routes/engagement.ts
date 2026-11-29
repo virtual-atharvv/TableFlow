@@ -1038,9 +1038,30 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
     },
     async (request) => {
       const guest = requireGuest(request);
-      return withTenantDb(deps.pool, guest.tenantId, (client) =>
-        buildGameRoomView(client, request.params.roomId),
-      );
+      return withTenantDb(deps.pool, guest.tenantId, async (client) => {
+        const view = await buildGameRoomView(client, request.params.roomId);
+        if (view.venueId !== guest.venueId) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Game room not found',
+          });
+        }
+        const isParticipant = view.players.some((p) => p.participantId === guest.participantId);
+        const sameTableLobby =
+          view.mode === 'table' &&
+          view.status === 'lobby' &&
+          view.players.some((p) => p.tableId === guest.tableId);
+        const crossTableLobby = view.mode === 'cross_table' && view.status === 'lobby';
+        if (!isParticipant && !sameTableLobby && !crossTableLobby) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'This game room is restricted to its participants or table',
+          });
+        }
+        return view;
+      });
     },
   );
 
@@ -1086,6 +1107,17 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
         const room = roomRes.rows[0];
         if (room === undefined || room.venue_id !== guest.venueId) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Game room not found' });
+        }
+        const memberRes = await client.query<{ participant_id: string }>(
+          `SELECT participant_id FROM game_players WHERE room_id = $1 AND participant_id = $2 LIMIT 1`,
+          [room.id, guest.participantId],
+        );
+        if (memberRes.rows[0] === undefined) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'You are not a participant in this game room',
+          });
         }
         if (room.status === 'finished') {
           throw new AppError({ code: ErrorCode.CONFLICT_STATE_TRANSITION, httpStatus: 409, message: 'Game finished' });

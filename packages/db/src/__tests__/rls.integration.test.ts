@@ -41,31 +41,74 @@ describe('PostgreSQL RLS & schema integrity (real Postgres)', () => {
     await adminPool.end();
   });
 
-  it('enforces ENABLE and FORCE ROW LEVEL SECURITY on every table with tenant_id', async () => {
+  it('exhaustively classifies all 62 public tables in pg_catalog (58 RLS-forced + 4 allowlisted, 0 unclassified child tables)', async () => {
+    const ALLOWLIST_NON_RLS: Readonly<Record<string, string>> = {
+      _prisma_migrations: 'Prisma DDL migration metadata; contains zero tenant data',
+      allergens: 'Global EU/FSSAI allergen reference catalog; non-tenant lookup',
+      users: 'Global staff identity directory across multi-tenant memberships',
+      webhook_events: 'External payment/email webhook dedupe ledger verified pre-tenant by HMAC',
+    };
+    const RLS_ROOT_WITHOUT_TENANT_ID = new Set(['tenants']);
+
     const res = await adminPool.query<{
       table_name: string;
       relrowsecurity: boolean;
       relforcerowsecurity: boolean;
+      has_tenant_id: boolean;
+      policy_count: number;
     }>(`
-      SELECT c.table_name, pc.relrowsecurity, pc.relforcerowsecurity
-      FROM information_schema.columns c
-      JOIN information_schema.tables t
-        ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-      JOIN pg_class pc
-        ON pc.relname = c.table_name
-      JOIN pg_namespace pn
-        ON pn.oid = pc.relnamespace AND pn.nspname = 'public'
-      WHERE c.table_schema = 'public'
-        AND t.table_type = 'BASE TABLE'
-        AND c.column_name = 'tenant_id'
-      ORDER BY c.table_name
+      SELECT
+        c.relname AS table_name,
+        c.relrowsecurity,
+        c.relforcerowsecurity,
+        EXISTS (
+          SELECT 1
+          FROM information_schema.columns col
+          WHERE col.table_schema = 'public'
+            AND col.table_name = c.relname
+            AND col.column_name = 'tenant_id'
+        ) AS has_tenant_id,
+        (
+          SELECT count(*)::int
+          FROM pg_policies p
+          WHERE p.schemaname = 'public'
+            AND p.tablename = c.relname
+        ) AS policy_count
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'r'
+      ORDER BY c.relname
     `);
 
-    expect(res.rows.length).toBeGreaterThanOrEqual(40);
+    const unclassifiedTables: string[] = [];
+    const childTablesMissingTenantId: string[] = [];
+    const rlsEnforcedTables: string[] = [];
+    const allowlistedTables: string[] = [];
+
     for (const row of res.rows) {
-      expect(row.relrowsecurity, `${row.table_name} must enable RLS`).toBe(true);
-      expect(row.relforcerowsecurity, `${row.table_name} must force RLS`).toBe(true);
+      if (row.table_name in ALLOWLIST_NON_RLS) {
+        allowlistedTables.push(row.table_name);
+        continue;
+      }
+
+      if (!row.has_tenant_id && !RLS_ROOT_WITHOUT_TENANT_ID.has(row.table_name)) {
+        childTablesMissingTenantId.push(row.table_name);
+      }
+
+      if (row.relrowsecurity && row.relforcerowsecurity && row.policy_count >= 1) {
+        rlsEnforcedTables.push(row.table_name);
+      } else {
+        unclassifiedTables.push(row.table_name);
+      }
     }
+
+    expect(unclassifiedTables, 'Every new public table must have RLS enabled+forced+policy or an explicit allowlist entry').toEqual([]);
+    expect(childTablesMissingTenantId, 'Child/join tables holding tenant data must carry tenant_id + RLS').toEqual([]);
+    expect(Object.keys(ALLOWLIST_NON_RLS).sort()).toEqual(allowlistedTables.sort());
+    expect(res.rows).toHaveLength(62);
+    expect(rlsEnforcedTables).toHaveLength(58);
+    expect(allowlistedTables).toHaveLength(4);
   });
 
   it('denies cross-tenant reads and writes across every tenant_id table dynamically', async () => {

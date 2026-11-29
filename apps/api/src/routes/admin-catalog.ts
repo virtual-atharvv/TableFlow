@@ -102,6 +102,17 @@ export function registerAdminCatalogRoutes(
             message: 'No venue found for tenant',
           });
         }
+        const venueExists = await client.query<{ id: string }>(
+          `SELECT id FROM venues WHERE id = $1 LIMIT 1`,
+          [targetVenueId],
+        );
+        if (venueExists.rows[0] === undefined) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Venue not found',
+          });
+        }
 
         const [menus, cats, items, stations, taxClasses] = await Promise.all([
           client.query(
@@ -617,6 +628,17 @@ export function registerAdminCatalogRoutes(
         }
         if (targetVenueId === null) {
           return [];
+        }
+        const venueExists = await client.query<{ id: string }>(
+          `SELECT id FROM venues WHERE id = $1 LIMIT 1`,
+          [targetVenueId],
+        );
+        if (venueExists.rows[0] === undefined) {
+          throw new AppError({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            httpStatus: 404,
+            message: 'Venue not found',
+          });
         }
         const res = await client.query<{
           sku: string | null;

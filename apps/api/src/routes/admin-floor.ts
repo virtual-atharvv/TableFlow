@@ -381,6 +381,13 @@ export function registerAdminFloorRoutes(
         if (targetVenueId === null) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Venue not found' });
         }
+        const venueExists = await client.query<{ id: string }>(
+          `SELECT id FROM venues WHERE id = $1 LIMIT 1`,
+          [targetVenueId],
+        );
+        if (venueExists.rows[0] === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Venue not found' });
+        }
         const res = await client.query<{
           table_id: string;
           code: string;
