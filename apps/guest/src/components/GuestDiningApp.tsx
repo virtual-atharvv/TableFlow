@@ -31,6 +31,7 @@ import {
   createHostJoinRequest,
   fetchGuestBill,
   fetchGuestCartState,
+  fetchGuestGameRoom,
   fetchGuestLeaderboard,
   fetchGuestReceiptStatus,
   fetchGuestRewards,
@@ -190,10 +191,13 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
   );
 
   const hydrateCatalog = useCallback(
-    async (slug: string, lang: string) => {
+    async (slug: string, lang: string, bypassCache = false) => {
       const cacheKey = `tf_menu_cache_${slug}_${lang}`;
       try {
-        const [v, m] = await Promise.all([fetchPublicVenue(slug), fetchPublicMenu(slug, lang)]);
+        const [v, m] = await Promise.all([
+          fetchPublicVenue(slug),
+          fetchPublicMenu(slug, lang, bypassCache),
+        ]);
         setVenue(v);
         setMenu(m);
         setIsOffline(false);
@@ -274,6 +278,12 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
     }
   };
 
+  const activeGameRoomId = activeGameRoom?.id ?? null;
+  const socketRef = useRef<Socket | null>(null);
+  const activeGameRoomIdRef = useRef<string | null>(activeGameRoomId);
+  activeGameRoomIdRef.current = activeGameRoomId;
+  const hydrateEngageRef = useRef(hydrateEngage);
+  hydrateEngageRef.current = hydrateEngage;
   const sessionId = sessionSnap?.session.id ?? null;
   const venueId = venue?.id ?? null;
   const localeRef = useRef(locale);
@@ -334,6 +344,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
       transports: ['websocket'],
       autoConnect: true,
     });
+    socketRef.current = socket;
 
     const resyncRooms = async () => {
       try {
@@ -357,13 +368,16 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
     socket.on('connect', () => {
       socket.emit('room:join', sessionRoom);
       socket.emit('room:join', menuRoom);
+      if (activeGameRoomIdRef.current !== null) {
+        socket.emit('room:join', `game:${activeGameRoomIdRef.current}`);
+      }
       void resyncRooms();
     });
 
     socket.on('event', (ev: EventEnvelope) => {
       lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
       if (ev.type === 'menu.availability_changed' || ev.type === 'menu.published') {
-        void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current);
+        void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current, true);
       }
       if (
         ev.type === 'cart.updated' ||
@@ -374,6 +388,24 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
       ) {
         void refreshCartAndSessionRef.current(guestToken);
       }
+      if (ev.type === 'game.lobby' || ev.type === 'game.state' || ev.type === 'game.finished') {
+        const payload = ev.payload as { roomId?: unknown } | undefined;
+        const roomId = typeof payload?.roomId === 'string' ? payload.roomId : activeGameRoomIdRef.current;
+        if (roomId !== null) {
+          void fetchGuestGameRoom(guestToken, roomId)
+            .then((rm) => {
+              if (activeGameRoomIdRef.current === roomId) {
+                setActiveGameRoom(rm);
+              }
+            })
+            .catch(() => {
+              // ignore transient room sync errors
+            });
+        }
+        if (ev.type === 'game.lobby' || ev.type === 'game.finished') {
+          void hydrateEngageRef.current(guestToken);
+        }
+      }
       if (ev.type === 'service_request.acknowledged') {
         setWaiterStatusMsg('Your server acknowledged your request and is on the way.');
       }
@@ -383,9 +415,19 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
     });
 
     return () => {
+      if (socketRef.current === socket) {
+        socketRef.current = null;
+      }
       socket.disconnect();
     };
   }, [guestToken, sessionId, venueId]);
+
+  useEffect(() => {
+    if (activeGameRoomId === null || socketRef.current === null) {
+      return;
+    }
+    socketRef.current.emit('room:join', `game:${activeGameRoomId}`);
+  }, [activeGameRoomId]);
 
   const toggleAllergenExclusion = async (code: string) => {
     const next = excludedAllergens.includes(code)

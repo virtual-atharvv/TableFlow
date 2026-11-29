@@ -146,9 +146,11 @@ export async function fetchPublicVenue(venueSlug: string): Promise<PublicVenue> 
 export async function fetchPublicMenu(
   venueSlug: string,
   lang: string,
+  bypassCache = false,
 ): Promise<PublicMenu> {
   return apiFetch<PublicMenu>(
     `/v1/public/venues/${encodeURIComponent(venueSlug)}/menu?lang=${encodeURIComponent(lang)}`,
+    bypassCache ? { cache: 'no-store' } : {},
   );
 }
 
@@ -475,6 +477,13 @@ export async function listGuestGameRooms(
   token: string,
 ): Promise<{ readonly rooms: readonly GameRoomView[] }> {
   return apiFetch('/v1/guest/games/rooms', { token });
+}
+
+export async function fetchGuestGameRoom(
+  token: string,
+  roomId: string,
+): Promise<GameRoomView> {
+  return apiFetch(`/v1/guest/games/${encodeURIComponent(roomId)}`, { token });
 }
 
 export async function joinGuestGameRoom(
