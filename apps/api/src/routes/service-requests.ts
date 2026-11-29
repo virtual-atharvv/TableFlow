@@ -20,7 +20,26 @@ import {
   type ServiceRequestView,
 } from '@tableflow/shared';
 import { withSystemDb, withTenantDb } from '@tableflow/db';
-import { requireActor, requireGuest, requireStaff } from '../plugins/auth.js';
+import {
+  requireActor,
+  requireGuest,
+  requireStaff,
+  type AuthenticatedActor,
+} from '../plugins/auth.js';
+
+async function loadAssignedSectionIds(
+  client: pg.PoolClient,
+  actor: AuthenticatedActor,
+): Promise<readonly string[]> {
+  if (actor.kind !== 'staff' || actor.role !== 'waiter') {
+    return [];
+  }
+  const res = await client.query<{ section_ids: string[] | null }>(
+    `SELECT section_ids FROM memberships WHERE user_id = $1 AND tenant_id = $2 LIMIT 1`,
+    [actor.userId, actor.tenantId],
+  );
+  return res.rows[0]?.section_ids ?? [];
+}
 
 async function resolveVenueId(
   client: pg.PoolClient,
@@ -284,6 +303,19 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       const actor = requireActor(request);
       const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);
+        const assignedSections = await loadAssignedSectionIds(client, actor);
+        if (
+          assignedSections.length > 0 &&
+          request.query.sectionId !== undefined &&
+          !assignedSections.includes(request.query.sectionId)
+        ) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'Forbidden section scope',
+          });
+        }
+        const sectionFilter = assignedSections.length > 0 ? [...assignedSections] : null;
         const res = await client.query<{
           id: string;
           venue_id: string;
@@ -308,6 +340,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
            WHERE sr.venue_id = $1
              AND ($2::text IS NULL OR sr.status = $2)
              AND ($3::uuid IS NULL OR t.section_id = $3)
+             AND ($4::uuid[] IS NULL OR t.section_id IS NULL OR t.section_id = ANY($4::uuid[]))
            ORDER BY CASE sr.status
              WHEN 'escalated' THEN 0
              WHEN 'open' THEN 1
@@ -315,7 +348,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
              ELSE 3
            END ASC, sr.created_at ASC
            LIMIT 100`,
-          [venueId, request.query.status ?? null, request.query.sectionId ?? null],
+          [venueId, request.query.status ?? null, request.query.sectionId ?? null, sectionFilter],
         );
         return res.rows;
       });
@@ -363,13 +396,31 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
           venue_id: string;
           session_id: string;
           status: ServiceRequestStatus;
+          section_id: string | null;
         }>(
-          `SELECT id, venue_id, session_id, status FROM service_requests WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          `SELECT sr.id, sr.venue_id, sr.session_id, sr.status, t.section_id
+           FROM service_requests sr
+           JOIN tables t ON t.id = sr.table_id
+           WHERE sr.id = $1
+           LIMIT 1
+           FOR UPDATE OF sr`,
           [request.params.id],
         );
         const sr = res.rows[0];
         if (sr === undefined) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Service request not found' });
+        }
+        const assignedSections = await loadAssignedSectionIds(client, actor);
+        if (
+          assignedSections.length > 0 &&
+          sr.section_id !== null &&
+          !assignedSections.includes(sr.section_id)
+        ) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'Forbidden section scope',
+          });
         }
         const trans = transitionServiceRequest(sr.status, { type: 'ACKNOWLEDGE' });
         if (!trans.ok) {
@@ -429,13 +480,31 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
           session_id: string;
           table_id: string;
           status: ServiceRequestStatus;
+          section_id: string | null;
         }>(
-          `SELECT id, venue_id, session_id, table_id, status FROM service_requests WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          `SELECT sr.id, sr.venue_id, sr.session_id, sr.table_id, sr.status, t.section_id
+           FROM service_requests sr
+           JOIN tables t ON t.id = sr.table_id
+           WHERE sr.id = $1
+           LIMIT 1
+           FOR UPDATE OF sr`,
           [request.params.id],
         );
         const sr = res.rows[0];
         if (sr === undefined) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Service request not found' });
+        }
+        const assignedSections = await loadAssignedSectionIds(client, actor);
+        if (
+          assignedSections.length > 0 &&
+          sr.section_id !== null &&
+          !assignedSections.includes(sr.section_id)
+        ) {
+          throw new AppError({
+            code: ErrorCode.AUTH_FORBIDDEN,
+            httpStatus: 403,
+            message: 'Forbidden section scope',
+          });
         }
         const trans = transitionServiceRequest(sr.status, { type: 'RESOLVE' });
         if (!trans.ok) {
@@ -531,6 +600,8 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
 
       const data = await withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);
+        const assignedSections = await loadAssignedSectionIds(client, actor);
+        const sectionFilter = assignedSections.length > 0 ? [...assignedSections] : null;
         const [tblRes, reqRes] = await Promise.all([
           client.query<{
             id: string;
@@ -567,8 +638,9 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
                GROUP BY table_id
              ) req_agg ON req_agg.table_id = t.id
              WHERE t.venue_id = $1
+               AND ($2::uuid[] IS NULL OR t.section_id IS NULL OR t.section_id = ANY($2::uuid[]))
              ORDER BY t.code ASC`,
-            [venueId],
+            [venueId, sectionFilter],
           ),
           client.query<{
             id: string;
@@ -591,9 +663,11 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
                     sr.assignee_id, sr.created_at, sr.acknowledged_at, sr.resolved_at
              FROM service_requests sr
              JOIN tables t ON t.id = sr.table_id
-             WHERE sr.venue_id = $1 AND sr.status IN ('open', 'acknowledged', 'escalated')
+             WHERE sr.venue_id = $1
+               AND sr.status IN ('open', 'acknowledged', 'escalated')
+               AND ($2::uuid[] IS NULL OR t.section_id IS NULL OR t.section_id = ANY($2::uuid[]))
              ORDER BY sr.created_at ASC`,
-            [venueId],
+            [venueId, sectionFilter],
           ),
         ]);
 
