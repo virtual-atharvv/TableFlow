@@ -6,34 +6,55 @@ import { check, sleep } from 'k6';
  * - 50 venues · 300 concurrent tables/venue peak · p95 reads <= 150 ms · p95 writes <= 300 ms
  * Run: K6_API_URL=http://localhost:4000 K6_QR_SIG=... k6 run tests/load/k6-dining-flow.js
  */
-export const options = {
-  scenarios: {
-    steady_dining_peak: {
-      executor: 'ramping-vus',
-      startVUs: 10,
-      stages: [
-        { duration: '30s', target: 150 },
-        { duration: '2m', target: 300 },
-        { duration: '30s', target: 0 },
-      ],
-    },
-    dinner_rush_spike: {
-      executor: 'ramping-vus',
-      startTime: '3m10s',
-      startVUs: 20,
-      stages: [
-        { duration: '15s', target: 600 },
-        { duration: '45s', target: 600 },
-        { duration: '15s', target: 0 },
-      ],
-    },
-  },
-  thresholds: {
-    'http_req_duration{kind:read}': ['p(95)<150'],
-    'http_req_duration{kind:write}': ['p(95)<300'],
-    http_req_failed: ['rate<0.01'],
-  },
-};
+const peakHold = __ENV.K6_HOLD_DURATION || '';
+
+export const options = peakHold
+  ? {
+      scenarios: {
+        steady_dining_peak: {
+          executor: 'ramping-vus',
+          startVUs: 10,
+          stages: [
+            { duration: '30s', target: 150 },
+            { duration: peakHold, target: 300 },
+            { duration: '45s', target: 0 },
+          ],
+        },
+      },
+      thresholds: {
+        'http_req_duration{kind:read}': ['p(95)<150'],
+        'http_req_duration{kind:write}': ['p(95)<300'],
+        http_req_failed: ['rate<0.01'],
+      },
+    }
+  : {
+      scenarios: {
+        steady_dining_peak: {
+          executor: 'ramping-vus',
+          startVUs: 10,
+          stages: [
+            { duration: '30s', target: 150 },
+            { duration: '2m', target: 300 },
+            { duration: '30s', target: 0 },
+          ],
+        },
+        dinner_rush_spike: {
+          executor: 'ramping-vus',
+          startTime: '3m10s',
+          startVUs: 20,
+          stages: [
+            { duration: '15s', target: 600 },
+            { duration: '45s', target: 600 },
+            { duration: '15s', target: 0 },
+          ],
+        },
+      },
+      thresholds: {
+        'http_req_duration{kind:read}': ['p(95)<150'],
+        'http_req_duration{kind:write}': ['p(95)<300'],
+        http_req_failed: ['rate<0.01'],
+      },
+    };
 
 const baseUrl = __ENV.K6_API_URL || 'http://localhost:4000';
 const venueSlug = __ENV.K6_VENUE_SLUG || 'spiceco';

@@ -5,7 +5,13 @@ set -euo pipefail
 # Dumps source database, restores into clean scratch DB, verifies row counts + RLS policies,
 # reports RTO timing, and cleans up scratch DB.
 
-PG_BIN="${PG_BIN:-/usr/lib/postgresql/17/bin}"
+if [[ -z "${PG_BIN:-}" ]]; then
+  if command -v pg_dump >/dev/null 2>&1; then
+    PG_BIN="$(dirname "$(command -v pg_dump)")"
+  else
+    PG_BIN="/usr/lib/postgresql/17/bin"
+  fi
+fi
 DIRECT_URL="${DIRECT_DATABASE_URL:-postgresql://tableflow:tableflow@127.0.0.1:55432/tableflow}"
 DRILL_DB="tableflow_restore_drill"
 DUMP_FILE="$(mktemp /tmp/tableflow-backup-XXXXXX.sql)"
