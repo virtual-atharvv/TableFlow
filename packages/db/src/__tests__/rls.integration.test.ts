@@ -25,14 +25,17 @@ describe('PostgreSQL RLS & schema integrity (real Postgres)', () => {
       ]);
       await client.query(
         `INSERT INTO venues (id, tenant_id, slug, name) VALUES ($1, $2, $3, 'Venue A'), ($4, $5, $6, 'Venue B')`,
-        [venueA, tenantA, `venue-a-${tenantA.slice(0, 8)}`, venueB, tenantB, `venue-b-${tenantB.slice(0, 8)}`],
+        [venueA, tenantA, `venue-a-${tenantA}`, venueB, tenantB, `venue-b-${tenantB}`],
       );
     });
   });
 
   afterAll(async () => {
     await withSystemDb(adminPool, async (client) => {
-      await client.query(`DELETE FROM tenants WHERE id IN ($1, $2)`, [tenantA, tenantB]);
+      await client.query(`UPDATE tenants SET status = 'archived' WHERE id IN ($1, $2)`, [
+        tenantA,
+        tenantB,
+      ]);
     });
     await appPool.end();
     await adminPool.end();
@@ -116,30 +119,106 @@ describe('PostgreSQL RLS & schema integrity (real Postgres)', () => {
       expect(upd.rowCount).toBe(0);
     });
 
-    // 4. Verify across all tenant_id tables that querying for tenant_id = tenantB inside Tenant A returns 0 rows
+    // 4. Verify across ALL tenant_id tables that cross-tenant SELECT, UPDATE, and DELETE touch 0 rows under Tenant A RLS
+    const appendOnlyTables = new Set(['audit_logs', 'order_events', 'loyalty_ledger']);
     await withTenantDb(appPool, tenantA, async (tx) => {
       for (const { table_name } of tablesRes.rows) {
-        const res = await tx.query<{ cnt: number }>(
+        const sel = await tx.query<{ cnt: number }>(
           `SELECT count(*)::int AS cnt FROM "${table_name}" WHERE tenant_id = $1`,
           [tenantB],
         );
-        expect(res.rows[0]?.cnt, `Cross-tenant leak on ${table_name}`).toBe(0);
+        expect(sel.rows[0]?.cnt, `Cross-tenant SELECT leak on ${table_name}`).toBe(0);
+
+        if (appendOnlyTables.has(table_name)) {
+          await tx.query('SAVEPOINT sp_append_upd');
+          await expect(
+            tx.query(`UPDATE "${table_name}" SET tenant_id = tenant_id WHERE tenant_id = $1`, [tenantB]),
+          ).rejects.toThrow(/permission denied|append-only|immutable/i);
+          await tx.query('ROLLBACK TO SAVEPOINT sp_append_upd');
+
+          await tx.query('SAVEPOINT sp_append_del');
+          await expect(
+            tx.query(`DELETE FROM "${table_name}" WHERE tenant_id = $1`, [tenantB]),
+          ).rejects.toThrow(/permission denied|append-only|immutable/i);
+          await tx.query('ROLLBACK TO SAVEPOINT sp_append_del');
+        } else {
+          const upd = await tx.query(
+            `UPDATE "${table_name}" SET tenant_id = tenant_id WHERE tenant_id = $1`,
+            [tenantB],
+          );
+          expect(upd.rowCount, `Cross-tenant UPDATE leak on ${table_name}`).toBe(0);
+
+          const del = await tx.query(`DELETE FROM "${table_name}" WHERE tenant_id = $1`, [tenantB]);
+          expect(del.rowCount, `Cross-tenant DELETE leak on ${table_name}`).toBe(0);
+        }
       }
     });
   });
 
-  it('enforces append-only triggers on ledger and audit tables', async () => {
+  it('enforces append-only triggers on audit_logs, order_events, and loyalty_ledger', async () => {
     const auditId = uuidv7();
+    const orderEventId = uuidv7();
+    const loyaltyId = uuidv7();
+
     await withTenantDb(appPool, tenantA, async (tx) => {
       await tx.query(
         `INSERT INTO audit_logs (id, tenant_id, actor_type, action, entity) VALUES ($1, $2, 'staff', 'login', 'user')`,
         [auditId, tenantA],
       );
-      await expect(
-        tx.query(`UPDATE audit_logs SET action = 'tampered' WHERE id = $1`, [auditId]),
-      ).rejects.toThrow();
-      await expect(tx.query(`DELETE FROM audit_logs WHERE id = $1`, [auditId])).rejects.toThrow();
+      await tx.query(
+        `INSERT INTO order_events (id, tenant_id, order_id, actor_type, event_type) VALUES ($1, $2, $3, 'staff', 'confirmed')`,
+        [orderEventId, tenantA, uuidv7()],
+      );
+      await tx.query(
+        `INSERT INTO loyalty_ledger (id, tenant_id, account_id, delta, reason, ref_id) VALUES ($1, $2, $3, 50, 'review', 'ref-1')`,
+        [loyaltyId, tenantA, uuidv7()],
+      );
     });
+
+    // Test both runtime role privilege guard AND superuser trigger guard on every append-only table
+    for (const [poolName, targetPool] of [
+      ['appPool', appPool],
+      ['adminPool', adminPool],
+    ] as const) {
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`UPDATE audit_logs SET action = 'tampered' WHERE id = $1`, [auditId]),
+        ),
+        `${poolName} UPDATE audit_logs must fail`,
+      ).rejects.toThrow();
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`DELETE FROM audit_logs WHERE id = $1`, [auditId]),
+        ),
+        `${poolName} DELETE audit_logs must fail`,
+      ).rejects.toThrow();
+
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`UPDATE order_events SET event_type = 'tampered' WHERE id = $1`, [orderEventId]),
+        ),
+        `${poolName} UPDATE order_events must fail`,
+      ).rejects.toThrow();
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`DELETE FROM order_events WHERE id = $1`, [orderEventId]),
+        ),
+        `${poolName} DELETE order_events must fail`,
+      ).rejects.toThrow();
+
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`UPDATE loyalty_ledger SET delta = 9999 WHERE id = $1`, [loyaltyId]),
+        ),
+        `${poolName} UPDATE loyalty_ledger must fail`,
+      ).rejects.toThrow();
+      await expect(
+        withTenantDb(targetPool, tenantA, (tx) =>
+          tx.query(`DELETE FROM loyalty_ledger WHERE id = $1`, [loyaltyId]),
+        ),
+        `${poolName} DELETE loyalty_ledger must fail`,
+      ).rejects.toThrow();
+    }
   });
 
   it('enforces single active session per table via partial unique index', async () => {

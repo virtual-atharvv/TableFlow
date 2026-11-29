@@ -29,6 +29,7 @@ import {
 import { withSystemDb, withTenantDb } from '@tableflow/db';
 import type { PaymentProviderName, PaymentProviderRegistry } from '@tableflow/payments';
 import type { RateLimiter } from '../lib/rate-limit.js';
+import { requireGuest, requireStaff } from '../plugins/auth.js';
 import { applyCapturedPaymentEffects, isActiveTableSession, syncAndLoadBill } from './billing-sync.js';
 
 export interface BillingRoutesDeps {
@@ -116,10 +117,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const synced = await syncAndLoadBill(client, { sessionId: guest.sessionId, lock: false });
         return synced.bill;
@@ -139,10 +137,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const synced = await syncAndLoadBill(client, { sessionId: guest.sessionId, lock: true });
         if (!isActiveTableSession(synced.context.sessionStatus)) {
@@ -257,10 +252,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
 
       const limit = await deps.rateLimiter.consume(`payment_intent:${guest.sessionId}`, {
         limit: 10,
@@ -633,10 +625,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const res = await client.query<{
           id: string;
@@ -691,10 +680,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.query.venueId);
         // Ensure active sessions have up-to-date synced bills
@@ -775,10 +761,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const res = await client.query<{ session_id: string; venue_id: string }>(
           `SELECT session_id, venue_id FROM bills WHERE id = $1`,
@@ -881,10 +864,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       const staffUserId = actor.userId;
       return captureManualPayment(actor.tenantId, actor.venueId, staffUserId, request.params.id, request.ip);
     },
@@ -903,10 +883,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
 
       if (request.body.kind === 'comp') {
         assertPermission(actor.role, Permission.BILL_COMP);
@@ -1020,10 +997,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const syncedCheck = await client.query<{
           id: string;
@@ -1100,10 +1074,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
 
       const paymentInfo = await withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const res = await client.query<{
@@ -1275,10 +1246,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.query.venueId);
         const now = new Date();

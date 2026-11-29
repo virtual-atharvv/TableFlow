@@ -29,6 +29,8 @@ describe('evaluateStationRouting', () => {
   it('falls back to item default station and then expo station when no rule matches', () => {
     const rules: RoutingRuleSpec[] = [
       { id: 'r1', stationId: 'station-bar', priority: 1, match: { categoryId: 'cat-bev' } },
+      { id: 'r2', stationId: 'station-other-item', priority: 2, match: { itemId: 'item-999' } },
+      { id: 'r3', stationId: 'station-cold-tag', priority: 3, match: { tag: 'dessert' } },
     ];
     expect(evaluateStationRouting(baseItem, rules, 'station-expo')).toBe('station-default');
     expect(

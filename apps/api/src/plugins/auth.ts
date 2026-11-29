@@ -59,6 +59,38 @@ export function guestCookieName(isProd: boolean): string {
   return isProd ? '__Host-tf_guest' : 'tf_guest';
 }
 
+/** Narrow request.guest or fail closed if called outside guest auth preHandler. */
+export function requireGuest(request: FastifyRequest, message = 'Guest session required'): GuestActor {
+  if (request.guest === undefined) {
+    throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message });
+  }
+  return request.guest;
+}
+
+/** Narrow request.actor (staff or device) or fail closed. */
+export function requireActor(request: FastifyRequest): AuthenticatedActor {
+  if (request.actor === undefined) {
+    throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
+  }
+  return request.actor;
+}
+
+/** Narrow request.actor to signed-in StaffActor or fail closed with 403/401. */
+export function requireStaff(
+  request: FastifyRequest,
+  opts?: { readonly httpStatus?: 401 | 403; readonly message?: string },
+): StaffActor {
+  if (request.actor === undefined || request.actor.kind !== 'staff') {
+    const httpStatus = opts?.httpStatus ?? 403;
+    throw new AppError({
+      code: httpStatus === 401 ? ErrorCode.AUTH_UNAUTHORIZED : ErrorCode.AUTH_FORBIDDEN,
+      httpStatus,
+      message: opts?.message ?? 'Signed-in staff user required',
+    });
+  }
+  return request.actor;
+}
+
 async function resolveDeviceActor(
   pool: pg.Pool,
   rawDeviceToken: string,

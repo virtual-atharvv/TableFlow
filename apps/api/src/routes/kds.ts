@@ -22,6 +22,7 @@ import {
   type OrderItemStatus,
 } from '@tableflow/shared';
 import { withTenantDb } from '@tableflow/db';
+import { requireActor } from '../plugins/auth.js';
 
 async function resolveVenueId(
   client: pg.PoolClient,
@@ -109,10 +110,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       return withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);
         const [stationsRes, settingsRes] = await Promise.all([
@@ -156,10 +154,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const id = uuidv7();
       const b = request.body;
       await withTenantDb(pool, actor.tenantId, async (client) => {
@@ -185,10 +180,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query(`DELETE FROM stations WHERE id = $1`, [request.params.id]);
         if ((res.rowCount ?? 0) === 0) {
@@ -210,10 +202,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       return withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);
         const res = await client.query<{
@@ -242,10 +231,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const id = uuidv7();
       const b = request.body;
       await withTenantDb(pool, actor.tenantId, async (client) => {
@@ -271,10 +257,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query(`DELETE FROM routing_rules WHERE id = $1`, [request.params.id]);
         if ((res.rowCount ?? 0) === 0) {
@@ -297,10 +280,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
 
       const deviceScopedStation =
         actor.kind === 'device' && actor.deviceKind === 'kds' && actor.stationId !== null
@@ -483,10 +463,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
         },
       },
       async (request) => {
-        const actor = request.actor;
-        if (actor === undefined) {
-          throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-        }
+        const actor = requireActor(request);
 
         return withTenantDb(pool, actor.tenantId, async (client) => {
           const oiRes = await client.query<{

@@ -47,12 +47,22 @@ describe('shared ordering helpers', () => {
       {
         id: 'g1',
         name: 'Spice Level',
-        minSelect: 1,
+        minSelect: 0,
         maxSelect: 1,
         required: true,
         modifiers: [
           { id: 'm1', groupId: 'g1', name: 'Mild', priceDeltaMinor: 0, isAvailable: true },
           { id: 'm2', groupId: 'g1', name: 'Ghost Chilli', priceDeltaMinor: 0, isAvailable: false },
+        ],
+      },
+      {
+        id: 'g2',
+        name: 'Optional Add-ons',
+        minSelect: 0,
+        maxSelect: 2,
+        required: false,
+        modifiers: [
+          { id: 'm3', groupId: 'g2', name: 'Extra Dip', priceDeltaMinor: 2500, isAvailable: true },
         ],
       },
     ];

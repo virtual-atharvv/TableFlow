@@ -106,12 +106,16 @@ export function formatMinorCurrency(
 }
 
 /**
- * Deterministic largest-remainder (Hamilton) allocation.
+ * Deterministic largest-remainder (Hamilton) allocation returning typed item pairings.
  * Guarantees sum(shares) === totalMinor with zero phantom or lost minor units.
  */
-export function allocateLargestRemainder(totalMinor: number, weights: readonly number[]): number[] {
+export function allocateLargestRemainderEntries<T>(
+  totalMinor: number,
+  items: readonly T[],
+  getWeight: (item: T) => number,
+): Array<{ readonly item: T; readonly share: number }> {
   assertNonNegativeMinorUnits(totalMinor, 'totalMinor');
-  if (weights.length === 0) {
+  if (items.length === 0) {
     throw new AppError({
       code: ErrorCode.VALIDATION_ERROR,
       httpStatus: 400,
@@ -119,54 +123,48 @@ export function allocateLargestRemainder(totalMinor: number, weights: readonly n
     });
   }
 
-  for (let i = 0; i < weights.length; i += 1) {
-    const w = weights[i];
-    if (w === undefined || !Number.isFinite(w) || w < 0) {
+  const weights: number[] = [];
+  for (const item of items) {
+    const w = getWeight(item);
+    if (!Number.isFinite(w) || w < 0) {
       throw new AppError({
         code: ErrorCode.VALIDATION_ERROR,
         httpStatus: 400,
         message: 'All allocation weights must be finite non-negative numbers',
       });
     }
+    weights.push(w);
   }
 
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
-  if (totalWeight === 0) {
-    return allocateLargestRemainder(
-      totalMinor,
-      weights.map(() => 1),
-    );
-  }
+  const rawTotalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const normalizedWeights = rawTotalWeight === 0 ? items.map(() => 1) : weights;
+  const totalWeight = rawTotalWeight === 0 ? items.length : rawTotalWeight;
 
-  const shares = new Array<number>(weights.length).fill(0);
-  const remainders: Array<{ index: number; rem: number }> = [];
-  let allocated = 0;
-
-  for (let i = 0; i < weights.length; i += 1) {
-    const weight = weights[i] ?? 0;
-    const exact = (totalMinor * weight) / totalWeight;
+  const base = items.map((item, index) => {
+    const exact = (totalMinor * (normalizedWeights[index] as number)) / totalWeight;
     const floored = Math.floor(exact);
-    shares[i] = floored;
-    allocated += floored;
-    remainders.push({ index: i, rem: exact - floored });
-  }
-
-  const leftover = totalMinor - allocated;
-  remainders.sort((a, b) => {
-    if (b.rem !== a.rem) {
-      return b.rem - a.rem;
-    }
-    return a.index - b.index;
+    return { item, index, floored, rem: exact - floored };
   });
 
-  for (let i = 0; i < leftover; i += 1) {
-    const entry = remainders[i];
-    if (entry !== undefined) {
-      shares[entry.index] = (shares[entry.index] ?? 0) + 1;
-    }
-  }
+  const allocated = base.reduce((acc, e) => acc + e.floored, 0);
+  const leftover = totalMinor - allocated;
+  const sortedRemainders = [...base].sort((a, b) =>
+    b.rem !== a.rem ? b.rem - a.rem : a.index - b.index,
+  );
+  const bumpIndices = new Set(sortedRemainders.slice(0, leftover).map((r) => r.index));
 
-  return shares;
+  return base.map((e) => ({
+    item: e.item,
+    share: bumpIndices.has(e.index) ? e.floored + 1 : e.floored,
+  }));
+}
+
+/**
+ * Deterministic largest-remainder (Hamilton) allocation.
+ * Guarantees sum(shares) === totalMinor with zero phantom or lost minor units.
+ */
+export function allocateLargestRemainder(totalMinor: number, weights: readonly number[]): number[] {
+  return allocateLargestRemainderEntries(totalMinor, weights, (w) => w).map((e) => e.share);
 }
 
 /**

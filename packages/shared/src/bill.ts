@@ -1,6 +1,7 @@
 import { AppError, ErrorCode } from './errors.js';
 import {
   allocateLargestRemainder,
+  allocateLargestRemainderEntries,
   applyRounding,
   assertNonNegativeMinorUnits,
   type RoundingPolicy,
@@ -75,17 +76,13 @@ export function calculateBill(input: CalculateBillInput): CalculateBillResult {
   );
   const discountMinor = Math.min(subtotalMinor, requestedDiscount);
 
-  const lineDiscounts =
+  const weightedLines =
     discountMinor > 0 && rawLines.length > 0
-      ? allocateLargestRemainder(
-          discountMinor,
-          rawLines.map((l) => l.netMinor),
-        )
-      : rawLines.map(() => 0);
+      ? allocateLargestRemainderEntries(discountMinor, rawLines, (l) => l.netMinor)
+      : rawLines.map((item) => ({ item, share: 0 }));
 
   let taxMinor = 0;
-  const computedLines: ComputedBillLine[] = rawLines.map((l, idx) => {
-    const lineDisc = lineDiscounts[idx] ?? 0;
+  const computedLines: ComputedBillLine[] = weightedLines.map(({ item: l, share: lineDisc }) => {
     const adjNet = Math.max(0, l.netMinor - lineDisc);
     const lineTax =
       discountMinor === 0
@@ -163,7 +160,8 @@ export function calculateBillSplitAmount(
         bill.balanceMinor,
         Array.from({ length: split.ways }, () => 1),
       );
-      return { amountMinor: equalShares[0] ?? 0, equalShares };
+      const firstShare = equalShares.reduce((first, val, idx) => (idx === 0 ? val : first), 0);
+      return { amountMinor: firstShare, equalShares };
     }
 
     case 'by_item': {

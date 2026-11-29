@@ -18,6 +18,7 @@ import {
 import { withTenantDb } from '@tableflow/db';
 import { decryptField, encryptField } from '../lib/crypto.js';
 import { buildTableQrUrl, computeQrSignature, renderQrSvg } from '../lib/qr.js';
+import { requireActor, requireStaff } from '../plugins/auth.js';
 
 function escapeHtml(raw: string): string {
   return raw
@@ -45,10 +46,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
 
       return withTenantDb(pool, actor.tenantId, async (client) => {
         let targetVenueId = request.query.venueId ?? actor.venueId;
@@ -148,10 +146,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const id = uuidv7();
       await withTenantDb(pool, actor.tenantId, async (client) => {
         await client.query(
@@ -175,10 +170,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const id = uuidv7();
       await withTenantDb(pool, actor.tenantId, async (client) => {
         await client.query(
@@ -202,10 +194,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const id = uuidv7();
       const b = request.body;
       const secretEnc = encryptField(randomBytes(32).toString('base64url'), env.QR_KEY_ENCRYPTION_KEY);
@@ -255,10 +244,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const b = request.body;
       await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{ venue_id: string; prev_status: string; next_status: string }>(
@@ -316,10 +302,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
 
       const secretPlain = randomBytes(32).toString('base64url');
       const secretEnc = encryptField(secretPlain, env.QR_KEY_ENCRYPTION_KEY);
@@ -385,10 +368,7 @@ export function registerAdminFloorRoutes(
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
 
       const cards = await withTenantDb(pool, actor.tenantId, async (client) => {
         let targetVenueId = request.query.venueId ?? actor.venueId;

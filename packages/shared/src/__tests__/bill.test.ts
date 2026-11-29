@@ -78,6 +78,10 @@ describe('pure bill calculation and split engine', () => {
       items: [{ id: 'l1', lineTotalMinor: 2500, taxRateBps: 800, taxInclusive: false }],
     });
     expect(noDiscountZeroService.totalMinor).toBe(2700);
+    // by_item split when extras === 0 hits zero-extras branch
+    expect(calculateBillSplitAmount(noDiscountZeroService, { mode: 'by_item', lineIds: ['l1'] }).amountMinor).toBe(
+      2700,
+    );
 
     const paidBill = calculateBill({
       currency: 'INR',

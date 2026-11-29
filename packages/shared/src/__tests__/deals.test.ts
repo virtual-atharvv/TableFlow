@@ -205,4 +205,71 @@ describe('Deals engine (evaluateCartDeals)', () => {
       { numRuns: 500 },
     );
   });
+
+  it('covers eligibility filters, empty/missing/explicit-discount bundles, date bounds, and non-stackable breakouts', () => {
+    const at = new Date('2026-11-28T11:30:00.000Z');
+    const itemFilteredDeal: EvaluableDeal = {
+      id: 'deal-item-filter',
+      name: 'Item ID + Categories Filter',
+      type: 'percent',
+      rule: { itemIds: ['item-paneer'], categories: ['Breads'], discountBps: 1550 },
+      stackable: true,
+      priority: 5,
+    };
+    const explicitBundleDeal: EvaluableDeal = {
+      id: 'deal-explicit-bundle',
+      name: 'Explicit Bundle Discount',
+      type: 'bundle',
+      rule: { requiredItemIds: ['item-curry', 'item-naan'], discountMinor: 5000 },
+      stackable: false,
+      priority: 4,
+    };
+    const emptyBundleDeal: EvaluableDeal = {
+      id: 'deal-empty-bundle',
+      name: 'Empty Bundle',
+      type: 'bundle',
+      rule: {},
+      stackable: true,
+      priority: 3,
+    };
+    const missingBundleDeal: EvaluableDeal = {
+      id: 'deal-missing-bundle',
+      name: 'Missing Item Bundle',
+      type: 'bundle',
+      rule: { requiredItemIds: ['nonexistent-item'], fixedPriceMinor: 10000 },
+      stackable: true,
+      priority: 3,
+    };
+    const deletedOrExpiredDeals: EvaluableDeal[] = [
+      { ...explicitBundleDeal, id: 'd-del', deletedAt: new Date('2026-11-28T00:00:00.000Z') },
+      { ...explicitBundleDeal, id: 'd-future', activeFrom: '2026-12-01T00:00:00.000Z' },
+      { ...explicitBundleDeal, id: 'd-past', activeTo: new Date('2026-11-01T00:00:00.000Z') },
+      { ...explicitBundleDeal, id: 'd-zero-pct', type: 'percent', rule: { percentOff: 0 } },
+    ];
+
+    const res = evaluateCartDeals(
+      [...deletedOrExpiredDeals, emptyBundleDeal, missingBundleDeal, itemFilteredDeal, explicitBundleDeal],
+      sampleItems,
+      { atUtc: at, venueTimeZone: 'Asia/Kolkata' },
+    );
+    // Stackable priority-5 deal applies; non-stackable priority-4 is skipped because appliedDeals.length > 0
+    expect(res.appliedDeals.map((d) => d.dealId)).toEqual(['deal-item-filter']);
+    expect(res.appliedDeals[0]?.reason).toContain('15.5%');
+
+    // Explicit bundle when alone applies without fixedPriceMinor
+    const bundleRes = evaluateCartDeals([explicitBundleDeal], sampleItems, {
+      atUtc: at,
+      venueTimeZone: 'Asia/Kolkata',
+    });
+    expect(bundleRes.totalDiscountMinor).toBe(5000);
+    expect(bundleRes.appliedDeals[0]?.reason).toContain('1x bundle');
+
+    // Empty cart returns zero immediately
+    const emptyRes = evaluateCartDeals([explicitBundleDeal], [], {
+      atUtc: at,
+      venueTimeZone: 'Asia/Kolkata',
+    });
+    expect(emptyRes.originalSubtotalMinor).toBe(0);
+    expect(emptyRes.appliedDeals).toEqual([]);
+  });
 });

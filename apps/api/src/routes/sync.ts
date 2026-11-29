@@ -125,20 +125,23 @@ export function registerSyncRoutes(app: FastifyInstance, pool: pg.Pool): void {
         return res.rows;
       });
 
+      const events = rows.flatMap((row) => {
+        const parsed = EventEnvelopeSchema.safeParse({
+          id: row.id,
+          seq: Number(row.seq),
+          room: row.room,
+          type: row.type,
+          ts: row.created_at.toISOString(),
+          venueId: row.venue_id,
+          payload: row.payload,
+          v: 1,
+        });
+        return parsed.success ? [parsed.data] : [];
+      });
+
       return {
         room: request.query.room,
-        events: rows.map((row) =>
-          EventEnvelopeSchema.parse({
-            id: row.id,
-            seq: Number(row.seq),
-            room: row.room,
-            type: row.type,
-            ts: row.created_at.toISOString(),
-            venueId: row.venue_id,
-            payload: row.payload,
-            v: 1,
-          }),
-        ),
+        events,
       };
     },
   );

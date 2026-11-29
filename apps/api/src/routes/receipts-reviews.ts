@@ -32,6 +32,7 @@ import {
   type EmailProvider,
 } from '@tableflow/email';
 import { encryptField, sha256Hex } from '../lib/crypto.js';
+import { requireGuest, requireStaff } from '../plugins/auth.js';
 
 export interface ReceiptsReviewsDeps {
   readonly pool: pg.Pool;
@@ -375,10 +376,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       const normalizedEmail = request.body.email.trim().toLowerCase();
       const emailEnc = encryptField(normalizedEmail, deps.env.DATA_ENCRYPTION_KEY);
       const emailBlindIndex = sha256Hex(`${guest.tenantId}:${normalizedEmail}`);
@@ -458,10 +456,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const vRes = await client.query<{ google_place_id: string | null }>(
           `SELECT google_place_id FROM venues WHERE id = $1`,
@@ -524,10 +519,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const res = await client.query<{ id: string; venue_id: string; email_enc: string | null }>(
           `SELECT id, venue_id, email_enc FROM receipts WHERE id = $1 FOR UPDATE`,
@@ -653,10 +645,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
 
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const vRes = await client.query<{ google_place_id: string | null }>(
@@ -804,10 +793,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const res = await client.query(
           `UPDATE reviews SET shared_to_google_clicked = true WHERE session_id = $1`,
@@ -836,10 +822,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       const result = await withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const id = uuidv7();
         const ins = await client.query<{ created_at: Date }>(
@@ -910,10 +893,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.query.venueId);
         const revRes = await client.query<{

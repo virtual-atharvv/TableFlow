@@ -98,17 +98,18 @@ export async function createRealtimeGateway(
   const redisClient = deps.redisManager.getClient();
   let closeAdapter = async (): Promise<void> => {};
   if (redisClient !== null) {
+    let closing = false;
     // Duplicated pub/sub clients must enable offline queue and connect before attaching
     // the adapter, because @socket.io/redis-adapter calls psubscribe immediately.
     const pubClient = redisClient.duplicate({
       lazyConnect: true,
       enableOfflineQueue: true,
-      retryStrategy: (times) => Math.min(times * 200, 2000),
+      retryStrategy: (times) => (closing ? null : Math.min(times * 200, 2000)),
     });
     const subClient = redisClient.duplicate({
       lazyConnect: true,
       enableOfflineQueue: true,
-      retryStrategy: (times) => Math.min(times * 200, 2000),
+      retryStrategy: (times) => (closing ? null : Math.min(times * 200, 2000)),
     });
     pubClient.on('error', (err) => {
       deps.logger.warn({ err: err.message }, 'Socket.IO Redis pubClient error');
@@ -117,28 +118,26 @@ export async function createRealtimeGateway(
       deps.logger.warn({ err: err.message }, 'Socket.IO Redis subClient error');
     });
 
+    const closeClientSafely = async (client: typeof pubClient): Promise<void> => {
+      if (client.status === 'ready') {
+        await client.quit().catch(() => {
+          client.disconnect(false);
+        });
+      } else {
+        client.disconnect(false);
+      }
+    };
+
     try {
       await Promise.all([pubClient.connect(), subClient.connect()]);
       io.adapter(createAdapter(pubClient, subClient));
       closeAdapter = async () => {
-        await Promise.all([
-          pubClient.quit().catch(() => {
-            pubClient.disconnect();
-          }),
-          subClient.quit().catch(() => {
-            subClient.disconnect();
-          }),
-        ]);
+        closing = true;
+        await Promise.all([closeClientSafely(pubClient), closeClientSafely(subClient)]);
       };
     } catch (err) {
-      await Promise.all([
-        pubClient.quit().catch(() => {
-          pubClient.disconnect();
-        }),
-        subClient.quit().catch(() => {
-          subClient.disconnect();
-        }),
-      ]);
+      closing = true;
+      await Promise.all([closeClientSafely(pubClient), closeClientSafely(subClient)]);
       if (!deps.env.ALLOW_DEGRADED_REDIS) {
         throw err;
       }

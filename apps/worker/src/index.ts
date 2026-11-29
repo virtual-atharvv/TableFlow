@@ -27,6 +27,7 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
     smtpPort: env.SMTP_PORT,
     resendApiKey: env.RESEND_API_KEY,
   });
+  const parsedRedis = new URL(env.REDIS_URL);
   const connection = new Redis(env.REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: null,
@@ -34,10 +35,14 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
     retryStrategy: () => null,
     connectTimeout: 1000,
   });
+  connection.on('error', () => undefined);
 
   try {
     await connection.connect();
     await connection.ping();
+    await connection.quit().catch(() => {
+      connection.disconnect();
+    });
   } catch (err) {
     await connection.quit().catch(() => {
       connection.disconnect();
@@ -58,6 +63,14 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
     throw err;
   }
 
+  const bullConnection = {
+    host: parsedRedis.hostname,
+    port: parsedRedis.port.length > 0 ? Number(parsedRedis.port) : 6379,
+    ...(parsedRedis.username.length > 0 ? { username: decodeURIComponent(parsedRedis.username) } : {}),
+    ...(parsedRedis.password.length > 0 ? { password: decodeURIComponent(parsedRedis.password) } : {}),
+    maxRetriesPerRequest: null,
+  };
+
   const workers = WORKER_QUEUES.map(
     (queueName) =>
       new Worker(
@@ -76,17 +89,15 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
           logger.info({ queue: queueName, jobId: job.id }, 'Processed worker job');
           return { processed: true };
         },
-        { connection },
+        { connection: bullConnection },
       ),
   );
+  await Promise.all(workers.map((w) => w.waitUntilReady()));
 
   return {
     mode: 'bullmq',
     async close() {
       await Promise.all(workers.map((w) => w.close()));
-      await connection.quit().catch(() => {
-        connection.disconnect();
-      });
       await pool.end();
     },
   };

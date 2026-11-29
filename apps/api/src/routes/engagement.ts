@@ -37,6 +37,7 @@ import {
 } from '@tableflow/games';
 import { decryptField, encryptField, sha256Hex } from '../lib/crypto.js';
 import type { RateLimiter } from '../lib/rate-limit.js';
+import { requireGuest, requireStaff } from '../plugins/auth.js';
 import { syncAndLoadBill } from './billing-sync.js';
 
 export interface EngagementRoutesDeps {
@@ -273,10 +274,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const res = await client.query<{
           wifi_gate: string;
@@ -382,10 +380,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff user required' });
-      }
+      const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.body.venueId);
         const encPass = encryptField(request.body.password, deps.env.DATA_ENCRYPTION_KEY);
@@ -467,10 +462,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, (client) =>
         loadLoyaltySummary(client, {
           tenantId: guest.tenantId,
@@ -493,10 +485,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       const normEmail = request.body.email?.trim().toLowerCase();
       const normPhone = request.body.phone?.trim();
       if (normEmail === undefined && normPhone === undefined) {
@@ -639,10 +628,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const partRes = await client.query<{ guest_profile_id: string | null }>(
           `SELECT guest_profile_id FROM session_participants WHERE id = $1`,
@@ -813,10 +799,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request, reply) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Signed-in staff required' });
-      }
+      const actor = requireStaff(request, { message: 'Signed-in staff required' });
       const created = await withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.body.venueId);
         const id = uuidv7();
@@ -863,10 +846,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const res = await client.query<{ id: string }>(
           `SELECT DISTINCT gr.id
@@ -903,10 +883,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
 
       const roomView = await withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const roomId = uuidv7();
@@ -967,10 +944,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const roomRes = await client.query<{
           id: string;
@@ -1063,10 +1037,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, (client) =>
         buildGameRoomView(client, request.params.roomId),
       );
@@ -1086,10 +1057,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
 
       const limit = await deps.rateLimiter.consume(`game_move:${request.params.roomId}`, {
         limit: 10,
@@ -1270,10 +1238,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Guest session required' });
-      }
+      const guest = requireGuest(request);
       return withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const rows = await client.query<{
           id: string;

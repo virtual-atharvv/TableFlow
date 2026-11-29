@@ -1,3 +1,10 @@
 import { createVitestConfig } from '@tableflow/config/vitest';
 
-export default createVitestConfig();
+export default createVitestConfig({
+  thresholds: {
+    lines: 70,
+    branches: 70,
+    functions: 70,
+    statements: 70,
+  },
+});

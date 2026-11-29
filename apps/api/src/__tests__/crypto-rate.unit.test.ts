@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { SignJWT } from 'jose';
+import { requireActor, requireGuest, requireStaff } from '../plugins/auth.js';
 import {
+  base32Decode,
+  base32Encode,
   blindIndex,
   computeTotpCode,
   decryptField,
@@ -63,6 +67,19 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     expect(verified.email).toBe('owner@spiceco.local');
     await expect(verifyAccessToken('invalid.jwt.token', secret)).rejects.toThrow();
 
+    const malformedStaffJwt = await new SignJWT({ actor: { kind: 'staff', bad: true } })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer('tableflow')
+      .setAudience('tableflow-api')
+      .setExpirationTime('60s')
+      .sign(new TextEncoder().encode(secret));
+    await expect(verifyAccessToken(malformedStaffJwt, secret)).rejects.toThrow(/Invalid token claims/);
+
+    expect(base32Encode(Buffer.from('AB'))).toBe('IFBA');
+    expect(base32Decode('IFBA====').toString('utf8')).toBe('AB');
+    expect(() => base32Decode('!bad!')).toThrow(/Invalid base32/);
+    expect(generateOpaqueToken().length).toBeGreaterThan(20);
+
     const totpSecret = generateTotpSecret();
     const now = 1_764_320_000_000;
     const code = computeTotpCode(totpSecret, now);
@@ -71,13 +88,25 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     expect(verifyTotpCode(totpSecret, 'bad', now)).toBe(false);
   });
 
-  it('enforces fallback and redis rate limits and renders Prometheus metrics', async () => {
+  it('enforces fallback, memory bucket pruning (>10k keys), redis rate limits, and Prometheus metrics', async () => {
     const limiter = new RateLimiter(() => null);
     await limiter.enforce('test-key', { limit: 2, windowSeconds: 60 });
     await limiter.enforce('test-key', { limit: 2, windowSeconds: 60 });
     await expect(limiter.enforce('test-key', { limit: 2, windowSeconds: 60 })).rejects.toThrow(
       /Too many requests/,
     );
+
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      for (let i = 0; i < 10_002; i += 1) {
+        await limiter.consume(`bulk-${i}`, { limit: 5, windowSeconds: 1 });
+      }
+      dateSpy.mockReturnValue(1_010_000);
+      const afterPrune = await limiter.consume('bulk-final', { limit: 5, windowSeconds: 1 });
+      expect(afterPrune.allowed).toBe(true);
+    } finally {
+      dateSpy.mockRestore();
+    }
 
     const mockRedis = {
       eval: vi.fn().mockResolvedValueOnce([1, 60]).mockRejectedValueOnce(new Error('redis down')),
@@ -142,5 +171,20 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
 
     expect(haversineDistanceMeters(12.9716, 77.5946, 12.9716, 77.5946)).toBeCloseTo(0, 2);
     expect(haversineDistanceMeters(12.9716, 77.5946, 28.6139, 77.209)).toBeGreaterThan(1_000_000);
+  });
+
+  it('narrows guest, actor, and staff request contexts or fails closed cleanly', () => {
+    const emptyReq = {} as FastifyRequest;
+    expect(() => requireGuest(emptyReq)).toThrow(/Guest session required/);
+    expect(() => requireActor(emptyReq)).toThrow(/Unauthorized/);
+    expect(() => requireStaff(emptyReq)).toThrow(/Signed-in staff user required/);
+    expect(() => requireStaff(emptyReq, { httpStatus: 401, message: 'Custom' })).toThrow(/Custom/);
+
+    const withGuest = { guest: { participantId: 'p1' } } as unknown as FastifyRequest;
+    expect(requireGuest(withGuest).participantId).toBe('p1');
+
+    const withStaff = { actor: { kind: 'staff', userId: 'u1' } } as unknown as FastifyRequest;
+    expect(requireActor(withStaff)).toMatchObject({ kind: 'staff' });
+    expect(requireStaff(withStaff).userId).toBe('u1');
   });
 });

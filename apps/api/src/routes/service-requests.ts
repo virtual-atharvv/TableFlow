@@ -20,6 +20,7 @@ import {
   type ServiceRequestView,
 } from '@tableflow/shared';
 import { withSystemDb, withTenantDb } from '@tableflow/db';
+import { requireActor, requireGuest, requireStaff } from '../plugins/auth.js';
 
 async function resolveVenueId(
   client: pg.PoolClient,
@@ -110,10 +111,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       const outcome = await withTenantDb(pool, guest.tenantId, async (client) => {
         const tblRes = await client.query<{
@@ -283,10 +281,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
       const rows = await withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);
         const res = await client.query<{
@@ -360,10 +355,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
 
       return withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{
@@ -428,10 +420,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined || actor.kind !== 'staff') {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
 
       return withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{
@@ -538,10 +527,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       },
     },
     async (request) => {
-      const actor = request.actor;
-      if (actor === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const actor = requireActor(request);
 
       const data = await withTenantDb(pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueId(client, actor.venueId, request.query.venueId);

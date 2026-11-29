@@ -25,6 +25,7 @@ import {
 } from '@tableflow/shared';
 import { GuestCartStateResponseSchema, GuestCartValidateResponseSchema, GuestOrderCreateSchema, OrderSummarySchema } from '@tableflow/shared';
 import { withTenantDb } from '@tableflow/db';
+import { requireGuest } from '../plugins/auth.js';
 
 interface LoadedCartLine {
   readonly cartItemId: string;
@@ -660,10 +661,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       return withTenantDb(pool, guest.tenantId, async (client) => {
         const [computed, orders] = await Promise.all([
@@ -726,10 +724,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       const b = request.body;
       const sortedMods = [...b.modifierIds].sort();
@@ -988,10 +983,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       return withTenantDb(pool, guest.tenantId, async (client) => {
         const cart = await ensureActiveCart(client, guest.tenantId, guest.sessionId);
@@ -1040,10 +1032,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       return withTenantDb(pool, guest.tenantId, async (client) => {
         const computed = await computeCartState(client, guest);
@@ -1093,10 +1082,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request, reply) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       const b = request.body;
       const summary = await withTenantDb(pool, guest.tenantId, async (client) => {
@@ -1442,10 +1428,7 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
       },
     },
     async (request) => {
-      const guest = request.guest;
-      if (guest === undefined) {
-        throw new AppError({ code: ErrorCode.AUTH_UNAUTHORIZED, httpStatus: 401, message: 'Unauthorized' });
-      }
+      const guest = requireGuest(request, 'Unauthorized');
 
       return withTenantDb(pool, guest.tenantId, async (client) => {
         const oRes = await client.query<{ id: string; status: string }>(

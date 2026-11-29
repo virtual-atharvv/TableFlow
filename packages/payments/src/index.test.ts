@@ -128,4 +128,179 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       /Invalid Razorpay webhook signature/,
     );
   });
+
+  it('handles missing credentials, Stripe/Razorpay HTTP calls via fetch, and webhook variants', async () => {
+    const emptyStripe = new StripePaymentProvider('', '', '');
+    await expect(
+      emptyStripe.createIntent({
+        paymentId: 'p1',
+        billId: 'b1',
+        venueId: 'v1',
+        amountMinor: 100,
+        tipMinor: 0,
+        currency: 'USD',
+        method: 'card',
+        idempotencyKey: 'k1',
+      }),
+    ).rejects.toThrow(/Stripe secret key/);
+    await expect(emptyStripe.fetchStatus('pi_1')).rejects.toThrow(/Stripe secret key/);
+    await expect(
+      emptyStripe.refund({ providerRef: 'pi_1', amountMinor: 50, reason: 'r' }),
+    ).rejects.toThrow(/Stripe secret key/);
+    expect(() =>
+      emptyStripe.verifyWebhook({ rawBody: '{}', signatureHeader: 't=1,v1=a' }),
+    ).toThrow(/webhook secret/);
+
+    const emptyRzp = new RazorpayPaymentProvider('', '', '');
+    await expect(
+      emptyRzp.createIntent({
+        paymentId: 'p1',
+        billId: 'b1',
+        venueId: 'v1',
+        amountMinor: 100,
+        tipMinor: 0,
+        currency: 'INR',
+        method: 'upi',
+        idempotencyKey: 'k1',
+      }),
+    ).rejects.toThrow(/Razorpay credentials/);
+    await expect(emptyRzp.fetchStatus('order_1')).rejects.toThrow(/Razorpay credentials/);
+    await expect(
+      emptyRzp.refund({ providerRef: 'order_1', amountMinor: 50, reason: 'r' }),
+    ).rejects.toThrow(/Razorpay credentials/);
+    expect(() => emptyRzp.verifyWebhook({ rawBody: '{}', signatureHeader: 'sig' })).toThrow(
+      /webhook secret/,
+    );
+
+    const originalFetch = globalThis.fetch;
+    try {
+      const stripe = new StripePaymentProvider('sk_test_1', 'whsec_test_1');
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({ id: 'pi_99', client_secret: 'cs_99', status: 'succeeded' }),
+          { status: 200 },
+        )) as typeof fetch;
+      const sIntent = await stripe.createIntent({
+        paymentId: 'p1',
+        billId: 'b1',
+        venueId: 'v1',
+        amountMinor: 1000,
+        tipMinor: 100,
+        currency: 'USD',
+        method: 'card',
+        idempotencyKey: 'idem1',
+      });
+      expect(sIntent.providerRef).toBe('pi_99');
+      expect((await stripe.fetchStatus('pi_99')).status).toBe('captured');
+      expect((await stripe.refund({ providerRef: 'pi_99', amountMinor: 100, reason: 'adj' })).status).toBe('succeeded');
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ status: 'requires_capture' }), { status: 200 })) as typeof fetch;
+      expect((await stripe.fetchStatus('pi_rc')).status).toBe('authorized');
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ status: 'canceled' }), { status: 200 })) as typeof fetch;
+      expect((await stripe.fetchStatus('pi_can')).status).toBe('expired');
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: { message: 'Declined' } }), { status: 400 })) as typeof fetch;
+      await expect(
+        stripe.createIntent({
+          paymentId: 'p1',
+          billId: 'b1',
+          venueId: 'v1',
+          amountMinor: 100,
+          tipMinor: 0,
+          currency: 'USD',
+          method: 'card',
+          idempotencyKey: 'idem2',
+        }),
+      ).rejects.toThrow(/Declined/);
+
+      const rzp = new RazorpayPaymentProvider('rzp_id', 'rzp_sec', 'rzp_whsec');
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ id: 'order_77', status: 'paid' }), { status: 200 })) as typeof fetch;
+      const rIntent = await rzp.createIntent({
+        paymentId: 'p2',
+        billId: 'b2',
+        venueId: 'v1',
+        amountMinor: 5000,
+        tipMinor: 0,
+        currency: 'INR',
+        method: 'upi',
+        idempotencyKey: 'idem3',
+      });
+      expect(rIntent.providerRef).toBe('order_77');
+      expect((await rzp.fetchStatus('order_77')).status).toBe('captured');
+      expect((await rzp.refund({ providerRef: 'order_77', amountMinor: 500, reason: 'adj' })).refundRef).toBe('order_77');
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: { description: 'Bad key' } }), { status: 400 })) as typeof fetch;
+      await expect(
+        rzp.createIntent({
+          paymentId: 'p3',
+          billId: 'b3',
+          venueId: 'v1',
+          amountMinor: 100,
+          tipMinor: 0,
+          currency: 'INR',
+          method: 'upi',
+          idempotencyKey: 'idem4',
+        }),
+      ).rejects.toThrow(/Bad key/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const mock = createPaymentProviderRegistry({ defaultProvider: 'mock' }).get('mock') as MockPaymentProvider;
+    mock.setMockStatus('mock_pi_x', 'failed');
+    expect((await mock.fetchStatus('mock_pi_x')).status).toBe('failed');
+    expect((await mock.fetchStatus('mock_pi_unknown')).status).toBe('pending');
+    expect(() => mock.verifyWebhook({ rawBody: JSON.stringify({}), signatureHeader: '' })).toThrow(/providerRef/);
+    expect(
+      mock.verifyWebhook({
+        rawBody: JSON.stringify({ providerRef: 'mock_pi_1', status: 'failed', failureCode: 'card_declined' }),
+        signatureHeader: '',
+      }).failureCode,
+    ).toBe('card_declined');
+
+    const manual2 = new ManualPaymentProvider();
+    expect((await manual2.fetchStatus('man_1')).status).toBe('pending');
+    expect((await manual2.refund({ providerRef: 'man_1', amountMinor: 100, reason: 'r' })).status).toBe('succeeded');
+    expect(
+      (
+        await manual2.createIntent({
+          paymentId: 'p1',
+          billId: 'b1',
+          venueId: 'v1',
+          amountMinor: 100,
+          tipMinor: 0,
+          currency: 'INR',
+          method: 'bank_transfer',
+          idempotencyKey: 'k2',
+        })
+      ).status,
+    ).toBe('awaiting_transfer');
+
+    const stripe2 = new StripePaymentProvider('sk_test', 'whsec_test_stripe_secret_32_chars_min', 300);
+    const ts2 = 1_764_320_000;
+    for (const [evType, expectedSt] of [
+      ['charge.refunded', 'refunded'],
+      ['payment_intent.payment_failed', 'failed'],
+    ] as const) {
+      const rb = JSON.stringify({ id: 'evt_2', type: evType, data: { object: { id: 'pi_2', last_payment_error: { code: 'expired' } } } });
+      const s2 = createHmac('sha256', 'whsec_test_stripe_secret_32_chars_min').update(`${ts2}.${rb}`, 'utf8').digest('hex');
+      expect(stripe2.verifyWebhook({ rawBody: rb, signatureHeader: `t=${ts2},v1=${s2}`, nowEpochSeconds: ts2 }).status).toBe(expectedSt);
+    }
+
+    const rzp2 = new RazorpayPaymentProvider('id', 'sec', 'rzp_whsec_test_secret_123456');
+    for (const [evType, expectedSt] of [
+      ['refund.processed', 'refunded'],
+      ['payment.failed', 'failed'],
+    ] as const) {
+      const rb = JSON.stringify({ event: evType, payload: { payment: { entity: { id: 'pay_2', order_id: 'ord_2', error_code: 'BAD' } } } });
+      const s2 = createHmac('sha256', 'rzp_whsec_test_secret_123456').update(rb, 'utf8').digest('hex');
+      expect(rzp2.verifyWebhook({ rawBody: rb, signatureHeader: s2 }).status).toBe(expectedSt);
+    }
+  });
 });

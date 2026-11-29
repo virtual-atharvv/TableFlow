@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@tableflow/shared": "workspace:*",
@@ -28,6 +29,7 @@
     "@types/react": "19.0.6",
     "@types/react-dom": "19.0.3",
     "@vitejs/plugin-react": "4.3.4",
+    "@vitest/coverage-v8": "2.1.8",
     "autoprefixer": "10.4.20",
     "axe-core": "4.10.2",
     "eslint": "9.18.0",

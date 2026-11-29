@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   ApiEnvSchema,
+  buildGoogleReviewUrl,
   CursorPaginationQuerySchema,
   DeviceEnrollRequestSchema,
   EventEnvelopeSchema,
@@ -133,6 +135,9 @@ describe('events, env, schemas, and i18n', () => {
     expect(valid.ALLOW_DEGRADED_REDIS).toBe(false);
 
     expect(() => parseEnv(ApiEnvSchema, {})).toThrowError(/Invalid environment configuration/);
+    expect(() => parseEnv(z.string().min(5), { not: 'a string' })).toThrowError(/<root>/);
+    expect(buildGoogleReviewUrl('ChIJ_spice_co')).toContain('placeid=ChIJ_spice_co');
+    expect(buildGoogleReviewUrl('   ')).toBeNull();
   });
 
   it('translates, formats dates in venue timezone, and pseudo-localizes', () => {
@@ -140,6 +145,9 @@ describe('events, env, schemas, and i18n', () => {
     expect(translate('hi', 'guest.tableLabel', { table: 'T05' })).toBe('टेबल T05');
     expect(translate('en', 'missing.key')).toBe('missing.key');
     expect(formatVenueDateTime('2026-11-28T12:00:00.000Z', 'en-IN', 'Asia/Kolkata')).toContain(
+      '2026',
+    );
+    expect(formatVenueDateTime(new Date('2026-11-28T12:00:00.000Z'), 'en-IN', 'Asia/Kolkata')).toContain(
       '2026',
     );
     expect(pseudoLocalize('Order')).toBe('[!! Órdér !!]');

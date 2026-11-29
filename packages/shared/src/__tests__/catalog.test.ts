@@ -68,6 +68,14 @@ describe('catalog schedule evaluation, translations, and allergens', () => {
         'UTC',
       ),
     ).toBe(true);
+    // Equal start/end on non-matching day continues and returns false
+    expect(
+      isScheduleActive(
+        { windows: [{ days: [1], start: '00:00', end: '00:00' }] },
+        new Date('2026-11-28T12:00:00.000Z'),
+        'UTC',
+      ),
+    ).toBe(false);
   });
 
   it('resolves translations following requested -> default -> first fallback chain', () => {
