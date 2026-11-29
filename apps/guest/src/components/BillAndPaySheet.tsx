@@ -1,13 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import {
-  formatMinorCurrency,
-  uuidv7,
-  type BillView,
-  type PaymentMethodName,
-  type SplitMode,
-} from '@tableflow/shared';
+import { formatMinorCurrency, uuidv7 } from '@tableflow/shared/client';
+import type { BillView, PaymentMethodName, SplitMode } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import type { GuestPaymentIntentResult } from '../lib/guest-api';
 

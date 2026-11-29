@@ -1,12 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  formatMinorCurrency,
-  translate,
-  type OrderSummary,
-  type PublicMenuItem,
-} from '@tableflow/shared';
+import { formatMinorCurrency, translate } from '@tableflow/shared/client';
+import type { OrderSummary, PublicMenuItem } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import type { ApiErrorPayload, GuestCartState } from '../lib/guest-api';
 

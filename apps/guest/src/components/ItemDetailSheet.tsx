@@ -6,7 +6,7 @@ import {
   formatMinorCurrency,
   translate,
   type SupportedLocale,
-} from '@tableflow/shared';
+} from '@tableflow/shared/client';
 import { Button } from '@tableflow/ui';
 import type { PublicMenuItem, PublicModifierGroup } from '../lib/guest-api';
 

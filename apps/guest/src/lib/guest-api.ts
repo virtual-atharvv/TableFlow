@@ -79,24 +79,6 @@ export function getApiBaseUrl(): string {
   return 'http://localhost:4000';
 }
 
-function tokenStorageKey(venueSlug: string, tableCode: string): string {
-  return `tf_guest_token_${venueSlug}_${tableCode}`;
-}
-
-export function loadStoredGuestToken(venueSlug: string, tableCode: string): string | null {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return null;
-  }
-  return window.localStorage.getItem(tokenStorageKey(venueSlug, tableCode));
-}
-
-export function saveStoredGuestToken(venueSlug: string, tableCode: string, token: string): void {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-  window.localStorage.setItem(tokenStorageKey(venueSlug, tableCode), token);
-}
-
 async function apiFetch<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {},
@@ -206,8 +188,8 @@ export interface GuestSessionSnapshot {
   }>;
 }
 
-export async function fetchGuestSessionSnapshot(token: string): Promise<GuestSessionSnapshot> {
-  return apiFetch<GuestSessionSnapshot>('/v1/guest/session', { token });
+export async function fetchGuestSessionSnapshot(token?: string | null): Promise<GuestSessionSnapshot> {
+  return apiFetch<GuestSessionSnapshot>('/v1/guest/session', token !== undefined && token !== null ? { token } : {});
 }
 
 export async function updateGuestParticipant(
@@ -225,8 +207,8 @@ export async function updateGuestParticipant(
   });
 }
 
-export async function fetchGuestCartState(token: string): Promise<GuestCartState> {
-  return apiFetch<GuestCartState>('/v1/guest/cart', { token });
+export async function fetchGuestCartState(token?: string | null): Promise<GuestCartState> {
+  return apiFetch<GuestCartState>('/v1/guest/cart', token !== undefined && token !== null ? { token } : {});
 }
 
 export async function upsertGuestCartItem(

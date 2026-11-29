@@ -1,4 +1,4 @@
-import { getLocaleDirection, translate } from '@tableflow/shared';
+import { getLocaleDirection, translate } from '@tableflow/shared/client';
 import { Button } from '@tableflow/ui';
 
 export function GuestLandingView({

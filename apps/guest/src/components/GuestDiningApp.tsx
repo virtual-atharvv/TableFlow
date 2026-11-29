@@ -1,26 +1,29 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import {
   formatMinorCurrency,
   getLocaleDirection,
   translate,
   uuidv7,
-  type BillView,
-  type EventEnvelope,
-  type FeedbackCategory,
-  type GameMode,
-  type GameRoomView,
-  type GameType,
-  type GuestLoyaltySummary,
-  type GuestReceiptStatus,
-  type GuestWifiView,
-  type LeaderboardEntry,
-  type PaymentMethodName,
-  type ServiceRequestType,
-  type SplitMode,
-  type SupportedLocale,
+} from '@tableflow/shared/client';
+import type {
+  BillView,
+  EventEnvelope,
+  FeedbackCategory,
+  GameMode,
+  GameRoomView,
+  GameType,
+  GuestLoyaltySummary,
+  GuestReceiptStatus,
+  GuestWifiView,
+  LeaderboardEntry,
+  PaymentMethodName,
+  ServiceRequestType,
+  SplitMode,
+  SupportedLocale,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import {
@@ -43,13 +46,11 @@ import {
   GuestApiError,
   joinGuestGameRoom,
   listGuestGameRooms,
-  loadStoredGuestToken,
   makeGuestGameMove,
   optInGuestLoyalty,
   redeemGuestReward,
   removeGuestCartItem,
   resolveTableSession,
-  saveStoredGuestToken,
   sendServiceRequest,
   setGuestReceiptEmail,
   simulateMockWebhookCapture,
@@ -76,12 +77,31 @@ import {
   readOfflineValue,
   writeOfflineValue,
 } from '../lib/offline-store';
-import { BillAndPaySheet } from './BillAndPaySheet';
-import { CallWaiterSheet } from './CallWaiterSheet';
-import { CartAndOrdersDrawer } from './CartAndOrdersDrawer';
-import { EngageSheet } from './EngageSheet';
-import { ItemDetailSheet } from './ItemDetailSheet';
-import { ReceiptAndReviewSheet } from './ReceiptAndReviewSheet';
+
+const BillAndPaySheet = dynamic(
+  () => import('./BillAndPaySheet').then((m) => m.BillAndPaySheet),
+  { ssr: false },
+);
+const CallWaiterSheet = dynamic(
+  () => import('./CallWaiterSheet').then((m) => m.CallWaiterSheet),
+  { ssr: false },
+);
+const CartAndOrdersDrawer = dynamic(
+  () => import('./CartAndOrdersDrawer').then((m) => m.CartAndOrdersDrawer),
+  { ssr: false },
+);
+const EngageSheet = dynamic(
+  () => import('./EngageSheet').then((m) => m.EngageSheet),
+  { ssr: false },
+);
+const ItemDetailSheet = dynamic(
+  () => import('./ItemDetailSheet').then((m) => m.ItemDetailSheet),
+  { ssr: false },
+);
+const ReceiptAndReviewSheet = dynamic(
+  () => import('./ReceiptAndReviewSheet').then((m) => m.ReceiptAndReviewSheet),
+  { ssr: false },
+);
 
 const COMMON_ALLERGENS = [
   'peanuts',
@@ -102,19 +122,28 @@ interface GuestDiningAppProps {
   readonly tableCode: string;
   readonly qrSig: string;
   readonly initialLocale?: string;
+  readonly initialVenue?: PublicVenue | null;
+  readonly initialMenu?: PublicMenu | null;
 }
 
-export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'en' }: GuestDiningAppProps) {
+export function GuestDiningApp({
+  venueSlug,
+  tableCode,
+  qrSig,
+  initialLocale = 'en',
+  initialVenue = null,
+  initialMenu = null,
+}: GuestDiningAppProps) {
   const [locale, setLocale] = useState<string>(initialLocale);
-  const [venue, setVenue] = useState<PublicVenue | null>(null);
-  const [menu, setMenu] = useState<PublicMenu | null>(null);
+  const [venue, setVenue] = useState<PublicVenue | null>(initialVenue);
+  const [menu, setMenu] = useState<PublicMenu | null>(initialMenu);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<SessionResolveResult | null>(null);
   const [sessionSnap, setSessionSnap] = useState<GuestSessionSnapshot | null>(null);
   const [cart, setCart] = useState<GuestCartState | null>(null);
 
   const [bootError, setBootError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialVenue === null || initialMenu === null);
   const [isOffline, setIsOffline] = useState(false);
 
   const [staffCodeInput, setStaffCodeInput] = useState('');
@@ -220,32 +249,57 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
     [],
   );
 
+  const hasSsrCatalogRef = useRef(initialVenue !== null && initialMenu !== null);
+
   // Initial boot: resolve table session + load venue + load menu
   useEffect(() => {
     let active = true;
     const boot = async () => {
-      setLoading(true);
+      if (!hasSsrCatalogRef.current) {
+        setLoading(true);
+      } else if (initialVenue !== null && initialMenu !== null) {
+        void writeOfflineValue(`tf_venue_cache_${venueSlug}`, initialVenue);
+        void writeOfflineValue(`tf_menu_cache_${venueSlug}_${initialLocale}`, initialMenu);
+      }
       setBootError(null);
       try {
-        await hydrateCatalog(venueSlug, initialLocale);
+        const catalogPromise = hasSsrCatalogRef.current
+          ? Promise.resolve()
+          : hydrateCatalog(venueSlug, initialLocale);
 
-        const existingToken = loadStoredGuestToken(venueSlug, tableCode);
         if (qrSig.length > 0) {
-          const resolved = await resolveTableSession({ venueSlug, tableCode, k: qrSig });
+          const [, resolved] = await Promise.all([
+            catalogPromise,
+            resolveTableSession({ venueSlug, tableCode, k: qrSig }),
+          ]);
           if (!active) {
             return;
           }
           setSessionState(resolved);
           if (resolved.status === 'joined' && resolved.guestToken !== undefined) {
-            saveStoredGuestToken(venueSlug, tableCode, resolved.guestToken);
             setGuestToken(resolved.guestToken);
             await refreshCartAndSession(resolved.guestToken);
           }
-        } else if (existingToken !== null) {
-          setGuestToken(existingToken);
-          await refreshCartAndSession(existingToken);
         } else {
-          setBootError('Scan your printed table QR code to start ordering.');
+          await catalogPromise;
+          try {
+            const snap = await fetchGuestSessionSnapshot(null);
+            if (!active) {
+              return;
+            }
+            if (snap.table?.code === tableCode) {
+              setSessionSnap(snap);
+              setGuestToken('');
+              const c = await fetchGuestCartState(null);
+              setCart(c);
+            } else {
+              setBootError('Scan your printed table QR code to start ordering.');
+            }
+          } catch {
+            if (active) {
+              setBootError('Scan your printed table QR code to start ordering.');
+            }
+          }
         }
       } catch (err) {
         if (!active) {
@@ -332,93 +386,122 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
     };
   }, [guestToken, sessionId]);
 
-  // Socket.IO realtime subscription & /v1/sync reconnect recovery
+  // Socket.IO realtime subscription & /v1/sync reconnect recovery (lazy-loaded after boot)
   useEffect(() => {
     if (guestToken === null || sessionId === null || venueId === null) {
       return;
     }
+    let cancelled = false;
+    let activeSocket: Socket | null = null;
     const sessionRoom = `session:${sessionId}`;
     const menuRoom = `venue:${venueId}:menu`;
-    const socket: Socket = io(getApiBaseUrl(), {
-      auth: { guestToken },
-      transports: ['websocket'],
-      autoConnect: true,
-    });
-    socketRef.current = socket;
 
-    const resyncRooms = async () => {
-      try {
-        for (const room of [sessionRoom, menuRoom]) {
-          const synced = await syncGuestRoomEvents(
-            guestToken,
-            room,
-            lastSeqRef.current[room] ?? 0,
-          );
-          const maxSeq = synced.events.reduce((m, e) => Math.max(m, e.seq), 0);
-          if (maxSeq > 0) {
-            lastSeqRef.current[room] = maxSeq;
+    void import('socket.io-client').then(({ io }) => {
+      if (cancelled) {
+        return;
+      }
+      const socket: Socket = io(getApiBaseUrl(), {
+        auth: guestToken.length > 0 ? { guestToken } : {},
+        withCredentials: true,
+        transports: ['websocket'],
+        autoConnect: true,
+      });
+      activeSocket = socket;
+      socketRef.current = socket;
+
+      const resyncRooms = async () => {
+        try {
+          let menuNeedsRefresh = false;
+          for (const room of [sessionRoom, menuRoom]) {
+            const synced = await syncGuestRoomEvents(
+              guestToken,
+              room,
+              lastSeqRef.current[room] ?? 0,
+            );
+            const maxSeq = synced.events.reduce((m, e) => Math.max(m, e.seq), 0);
+            if (maxSeq > 0) {
+              lastSeqRef.current[room] = Math.max(lastSeqRef.current[room] ?? 0, maxSeq);
+            }
+            if (
+              room === menuRoom &&
+              synced.events.some(
+                (e) => e.type === 'menu.availability_changed' || e.type === 'menu.published',
+              )
+            ) {
+              menuNeedsRefresh = true;
+            }
+          }
+          await Promise.all([
+            refreshCartAndSessionRef.current(guestToken),
+            ...(menuNeedsRefresh
+              ? [hydrateCatalogRef.current(venueSlugRef.current, localeRef.current, true)]
+              : []),
+          ]);
+        } catch {
+          // silent resync fallback
+        }
+      };
+
+      socket.on('connect', () => {
+        socket.emit('room:join', sessionRoom);
+        socket.emit('room:join', menuRoom, () => {
+          void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current, true);
+        });
+        if (activeGameRoomIdRef.current !== null) {
+          socket.emit('room:join', `game:${activeGameRoomIdRef.current}`);
+        }
+        void resyncRooms();
+      });
+
+      socket.on('event', (ev: EventEnvelope) => {
+        lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
+        if (ev.type === 'menu.availability_changed' || ev.type === 'menu.published') {
+          void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current, true);
+        }
+        if (
+          ev.type === 'cart.updated' ||
+          ev.type.startsWith('order.') ||
+          ev.type.startsWith('bill.') ||
+          ev.type.startsWith('payment.') ||
+          ev.type === 'session.closed'
+        ) {
+          void refreshCartAndSessionRef.current(guestToken);
+        }
+        if (ev.type === 'game.lobby' || ev.type === 'game.state' || ev.type === 'game.finished') {
+          const payload = ev.payload as { roomId?: unknown } | undefined;
+          const roomId = typeof payload?.roomId === 'string' ? payload.roomId : activeGameRoomIdRef.current;
+          if (roomId !== null) {
+            void fetchGuestGameRoom(guestToken, roomId)
+              .then((rm) => {
+                if (activeGameRoomIdRef.current === roomId) {
+                  setActiveGameRoom(rm);
+                }
+              })
+              .catch(() => {
+                // ignore transient room sync errors
+              });
+          }
+          if (ev.type === 'game.lobby' || ev.type === 'game.finished') {
+            void hydrateEngageRef.current(guestToken);
           }
         }
-        await refreshCartAndSessionRef.current(guestToken);
-      } catch {
-        // silent resync fallback
-      }
-    };
-
-    socket.on('connect', () => {
-      socket.emit('room:join', sessionRoom);
-      socket.emit('room:join', menuRoom);
-      if (activeGameRoomIdRef.current !== null) {
-        socket.emit('room:join', `game:${activeGameRoomIdRef.current}`);
-      }
-      void resyncRooms();
-    });
-
-    socket.on('event', (ev: EventEnvelope) => {
-      lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
-      if (ev.type === 'menu.availability_changed' || ev.type === 'menu.published') {
-        void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current, true);
-      }
-      if (
-        ev.type === 'cart.updated' ||
-        ev.type.startsWith('order.') ||
-        ev.type.startsWith('bill.') ||
-        ev.type.startsWith('payment.') ||
-        ev.type === 'session.closed'
-      ) {
-        void refreshCartAndSessionRef.current(guestToken);
-      }
-      if (ev.type === 'game.lobby' || ev.type === 'game.state' || ev.type === 'game.finished') {
-        const payload = ev.payload as { roomId?: unknown } | undefined;
-        const roomId = typeof payload?.roomId === 'string' ? payload.roomId : activeGameRoomIdRef.current;
-        if (roomId !== null) {
-          void fetchGuestGameRoom(guestToken, roomId)
-            .then((rm) => {
-              if (activeGameRoomIdRef.current === roomId) {
-                setActiveGameRoom(rm);
-              }
-            })
-            .catch(() => {
-              // ignore transient room sync errors
-            });
+        if (ev.type === 'service_request.acknowledged') {
+          setWaiterStatusMsg('Your server acknowledged your request and is on the way.');
         }
-        if (ev.type === 'game.lobby' || ev.type === 'game.finished') {
-          void hydrateEngageRef.current(guestToken);
+        if (ev.type === 'service_request.resolved') {
+          setWaiterStatusMsg('Assistance request resolved.');
         }
-      }
-      if (ev.type === 'service_request.acknowledged') {
-        setWaiterStatusMsg('Your server acknowledged your request and is on the way.');
-      }
-      if (ev.type === 'service_request.resolved') {
-        setWaiterStatusMsg('Assistance request resolved.');
-      }
+      });
     });
 
     return () => {
-      if (socketRef.current === socket) {
-        socketRef.current = null;
+      cancelled = true;
+      if (activeSocket !== null) {
+        if (socketRef.current === activeSocket) {
+          socketRef.current = null;
+        }
+        activeSocket.disconnect();
       }
-      socket.disconnect();
     };
   }, [guestToken, sessionId, venueId]);
 
@@ -560,7 +643,6 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'e
       );
       setSessionState(joined);
       if (joined.guestToken !== undefined) {
-        saveStoredGuestToken(venueSlug, tableCode, joined.guestToken);
         setGuestToken(joined.guestToken);
         await refreshCartAndSession(joined.guestToken);
       }

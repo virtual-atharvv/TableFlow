@@ -1,52 +1,12 @@
 import { z } from 'zod';
+import {
+  CURRENCY_EXPONENTS,
+  formatMinorCurrency as formatMinorCurrencyRaw,
+  getCurrencyExponent,
+} from './client.js';
 import { AppError, ErrorCode } from './errors.js';
 
-export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
-  BHD: 3,
-  IQD: 3,
-  JOD: 3,
-  KWD: 3,
-  LYD: 3,
-  OMR: 3,
-  TND: 3,
-  BIF: 0,
-  CLP: 0,
-  DJF: 0,
-  GNF: 0,
-  ISK: 0,
-  JPY: 0,
-  KMF: 0,
-  KRW: 0,
-  PYG: 0,
-  RWF: 0,
-  UGX: 0,
-  VND: 0,
-  VUV: 0,
-  XAF: 0,
-  XOF: 0,
-  XPF: 0,
-  AED: 2,
-  AUD: 2,
-  CAD: 2,
-  CHF: 2,
-  CNY: 2,
-  EUR: 2,
-  GBP: 2,
-  HKD: 2,
-  IDR: 2,
-  INR: 2,
-  MYR: 2,
-  NZD: 2,
-  PHP: 2,
-  QAR: 2,
-  SAR: 2,
-  SGD: 2,
-  THB: 2,
-  TRY: 2,
-  TWD: 2,
-  USD: 2,
-  ZAR: 2,
-};
+export { CURRENCY_EXPONENTS, getCurrencyExponent };
 
 export const CurrencyCodeSchema = z
   .string()
@@ -56,12 +16,6 @@ export const CurrencyCodeSchema = z
 
 export const RoundingPolicySchema = z.enum(['none', 'nearest_5', 'nearest_10', 'nearest_unit']);
 export type RoundingPolicy = z.infer<typeof RoundingPolicySchema>;
-
-export function getCurrencyExponent(currency: string): number {
-  const upper = currency.toUpperCase();
-  const exp = CURRENCY_EXPONENTS[upper];
-  return exp !== undefined ? exp : 2;
-}
 
 export function assertSafeMinorUnits(amountMinor: number, label = 'amountMinor'): number {
   if (!Number.isSafeInteger(amountMinor)) {
@@ -94,15 +48,7 @@ export function formatMinorCurrency(
   locale = 'en-IN',
 ): string {
   assertSafeMinorUnits(amountMinor);
-  const code = currency.toUpperCase();
-  const exponent = getCurrencyExponent(code);
-  const major = amountMinor / 10 ** exponent;
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: code,
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  }).format(major);
+  return formatMinorCurrencyRaw(amountMinor, currency, locale);
 }
 
 /**

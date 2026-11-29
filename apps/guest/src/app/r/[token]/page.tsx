@@ -1,4 +1,5 @@
-import { formatMinorCurrency, type PublicReceiptView } from '@tableflow/shared';
+import { formatMinorCurrency } from '@tableflow/shared/client';
+import type { PublicReceiptView } from '@tableflow/shared';
 
 function getApiUrl(): string {
   return (process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:4000').replace(/\/+$/, '');
