@@ -87,3 +87,22 @@ Auditor Role: Adversarial Verifier (trusting repository files and real execution
    - Wire `apps/console` (`ConsoleShell`, login + live HTTP fetch + Socket.IO room subscriptions & `/v1/sync`) to real `apps/api` endpoints so Waiter and Kitchen browsers operate against live PG + Redis.
    - Create `apps/e2e` running Playwright across 4 simultaneous contexts (Guest A, Guest B, Waiter, Kitchen) for flows `(a)`–`(f)` including real `confirm -> KDS` p95 latency (`< 500 ms`), real browser `axe-core` WCAG checks, and RTL smoke.
    - Fix `.gitignore` for `!.env.production.example` and add E2E + coverage gates to `.github/workflows/ci.yml`.
+
+---
+
+## Addendum: Status After Step 3 & Step 4 Execution (2026-11-29)
+
+See [docs/verification/e2e-proof.md](file:///home/elliot/startup/docs/verification/e2e-proof.md) for exact command outputs and latency numbers (`task-3577`, exit `0`).
+
+### Closed by Step 3 & Step 4
+- **§1.5 coverage thresholds enforced & passing**: `@tableflow/shared` = `99.8%` lines / `97.35%` branches (`money.ts` `100%`, `bill.ts` `100%`, `state-machines/**` `100%`), `@tableflow/api` = `95.52%` lines / `85.51%` branches (`85%` enforced in `apps/api/vitest.config.ts`), plus coverage enabled & passing (`>= 70%`) across `worker` (`88.49%`/`87.71%`), `console` (`88.02%`/`71.63%`), `guest` (`76.02%`/`75.23%`), `ui` (`100%`), `games` (`89%`/`83.67%`), `payments` (`99.73%`/`78.44%`), `email` (`91.66%`/`72.15%`). (`@tableflow/db` unit lines sit at `8.86%` because `seed.ts` runs during DB seeding; RLS/trigger tests run in `@tableflow/db test:integration`.)
+- **Dynamic RLS & append-only triggers**: `packages/db/src/__tests__/rls.integration.test.ts` (`4/4` pass) verifies cross-tenant `SELECT`/`UPDATE`/`DELETE` isolation across all `>=40` `tenant_id` tables and append-only immutability triggers on `audit_logs`, `order_events`, and `loyalty_ledger` under both `tableflow_app` and `tableflow`.
+- **Chaos & server guard integration drills**: `apps/api/src/__tests__/resilience-and-guards.integration.test.ts` proves mid-flight TCP-proxy Redis outage -> `/readyz` recovery, PostgreSQL error/pause drill -> recovery, server-side ignoring of forged client cart/order prices + `409` idempotency mismatch, and 60s virtual-time KDS WS drop recovery via `/v1/sync`.
+- **Live Console API/WS wiring + 4-context Playwright E2E + Chromium a11y/RTL/Web Vitals**: Scenarios `(a)`–`(f)` pass (`CONFIRM_TO_KDS_LATENCY_MS samples=[160,199,111,139,107] p50=139 p95=199`), real Chromium `axe-core` with `color-contrast` enabled passes (`0` violations), Arabic `?lang=ar` RTL renders `dir="rtl"` without horizontal overflow, Chromium `/t/[tableCode]` Web Vitals (`FCP 48ms`, `CLS 0`, `TTFB 9ms`, `157,807 B` JS), and `.gitignore` + `.github/workflows/ci.yml` (`test:coverage` + `e2e`) are updated.
+
+### Still Unverified / Host-Blocked (Step 5+ Scope)
+- **Docker Engine / Compose stacks (`infra/docker-compose.yml`, `infra/prod/docker-compose.prod.yml`)**: blocked on this non-root Debian 13 host without `sudo` password (logged in `Mind.md -> HUMAN ACTIONS NEEDED`).
+- **Live `k6` load & soak execution**: `k6 v2.4.0` is installed, but `infra/k6/smoke.js` and `tests/load/k6-dining-flow.js` have not been executed against a running API.
+- **Full `lighthouse` CLI audit**: Chromium CDP Web Vitals were measured (`FCP 48ms`, `CLS 0`), whereas standalone `lighthouse` CLI was not run.
+- **Live payment/email webhooks & device screening**: live Stripe/Razorpay test webhooks (`B2`) and physical mobile/tablet VoiceOver/TalkBack remain for staging (`Mind.md -> HUMAN ACTIONS NEEDED`).
+- **Browser-level Playwright E2E coverage for P1 (`86` admin toggle), P2 (`FloorEditor` drag/move), P9 (2-player games), and `KdsBoard` fake-timer alert UI**: covered via API/Socket.IO integration and unit tests, not yet standalone Playwright clicks.
