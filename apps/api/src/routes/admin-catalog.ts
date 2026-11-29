@@ -16,6 +16,8 @@ import {
   uuidv7,
 } from '@tableflow/shared';
 import { withSystemDb, withTenantDb } from '@tableflow/db';
+import { invalidatePublicVenueCache } from '../lib/public-cache.js';
+import type { RedisManager } from '../lib/redis.js';
 import { requireActor, requireStaff } from '../plugins/auth.js';
 
 const VenueQuerySchema = z.object({
@@ -30,7 +32,11 @@ function escapeCsvField(val: string | number | boolean | null): string {
   return s;
 }
 
-export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool): void {
+export function registerAdminCatalogRoutes(
+  app: FastifyInstance,
+  pool: pg.Pool,
+  redis?: RedisManager,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.get(
@@ -181,6 +187,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
           ],
         );
       });
+      await invalidatePublicVenueCache(redis, pool, request.body.venueId);
       return reply.code(201).send({ id });
     },
   );
@@ -200,7 +207,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
       const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
 
       const outboxEventId = uuidv7();
-      await withTenantDb(pool, actor.tenantId, async (client) => {
+      const publishedVenueId = await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{ venue_id: string }>(
           `UPDATE menus SET updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING venue_id`,
           [request.params.id],
@@ -230,8 +237,10 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
            VALUES ($1, $2, $3, 'staff', 'menu.publish', 'menu', $4, $5)`,
           [uuidv7(), actor.tenantId, actor.userId, request.params.id, request.ip],
         );
+        return menu.venue_id;
       });
 
+      await invalidatePublicVenueCache(redis, pool, publishedVenueId);
       return { published: true as const, outboxEventId };
     },
   );
@@ -250,7 +259,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
     async (request, reply) => {
       const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
       const id = uuidv7();
-      await withTenantDb(pool, actor.tenantId, async (client) => {
+      const catVenueId = await withTenantDb(pool, actor.tenantId, async (client) => {
         await client.query(
           `INSERT INTO menu_categories (id, tenant_id, menu_id, parent_id, name, icon, sort, visible)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -265,7 +274,15 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
             request.body.visible,
           ],
         );
+        const mRes = await client.query<{ venue_id: string }>(
+          `SELECT venue_id FROM menus WHERE id = $1 LIMIT 1`,
+          [request.body.menuId],
+        );
+        return mRes.rows[0]?.venue_id;
       });
+      if (catVenueId !== undefined) {
+        await invalidatePublicVenueCache(redis, pool, catVenueId);
+      }
       return reply.code(201).send({ id });
     },
   );
@@ -348,6 +365,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
         );
       });
 
+      await invalidatePublicVenueCache(redis, pool, body.venueId);
       return reply.code(201).send({ id });
     },
   );
@@ -368,8 +386,8 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
       const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
       const b = request.body;
 
-      await withTenantDb(pool, actor.tenantId, async (client) => {
-        const res = await client.query<{ id: string }>(
+      const updatedVenueId = await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ id: string; venue_id: string }>(
           `UPDATE menu_items SET
              category_id = COALESCE($2, category_id),
              base_price_minor = COALESCE($3, base_price_minor),
@@ -381,7 +399,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
              is_available = COALESCE($9, is_available),
              updated_at = NOW()
            WHERE id = $1 AND deleted_at IS NULL
-           RETURNING id`,
+           RETURNING id, venue_id`,
           [
             request.params.id,
             b.categoryId ?? null,
@@ -394,7 +412,8 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
             b.isAvailable ?? null,
           ],
         );
-        if (res.rows.length === 0) {
+        const row = res.rows[0];
+        if (row === undefined) {
           throw new AppError({
             code: ErrorCode.RESOURCE_NOT_FOUND,
             httpStatus: 404,
@@ -412,8 +431,10 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
             );
           }
         }
+        return row.venue_id;
       });
 
+      await invalidatePublicVenueCache(redis, pool, updatedVenueId);
       return { updated: true as const };
     },
   );
@@ -431,19 +452,22 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
     },
     async (request) => {
       const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
-      await withTenantDb(pool, actor.tenantId, async (client) => {
-        const res = await client.query(
-          `UPDATE menu_items SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+      const deletedVenueId = await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ venue_id: string }>(
+          `UPDATE menu_items SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING venue_id`,
           [request.params.id],
         );
-        if (res.rowCount === 0) {
+        const row = res.rows[0];
+        if (row === undefined) {
           throw new AppError({
             code: ErrorCode.RESOURCE_NOT_FOUND,
             httpStatus: 404,
             message: 'Menu item not found',
           });
         }
+        return row.venue_id;
       });
+      await invalidatePublicVenueCache(redis, pool, deletedVenueId);
       return { deleted: true as const };
     },
   );
@@ -470,7 +494,7 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
       const actor = requireActor(request);
 
       const outboxEventId = uuidv7();
-      await withTenantDb(pool, actor.tenantId, async (client) => {
+      const itemVenueId = await withTenantDb(pool, actor.tenantId, async (client) => {
         const res = await client.query<{ venue_id: string }>(
           `UPDATE menu_items
            SET is_available = $2, updated_at = NOW()
@@ -512,8 +536,10 @@ export function registerAdminCatalogRoutes(app: FastifyInstance, pool: pg.Pool):
             request.ip,
           ],
         );
+        return item.venue_id;
       });
 
+      await invalidatePublicVenueCache(redis, pool, itemVenueId);
       return {
         itemId: request.params.id,
         isAvailable: request.body.isAvailable,

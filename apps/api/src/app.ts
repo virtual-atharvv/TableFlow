@@ -237,10 +237,10 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerAuthRoutes(fastify, { pool, env, rateLimiter });
   registerDeviceRoutes(fastify, pool);
   registerAdminAuditRoutes(fastify, pool);
-  registerAdminOpsRoutes(fastify, pool);
-  registerAdminCatalogRoutes(fastify, pool);
+  registerAdminOpsRoutes(fastify, pool, redis);
+  registerAdminCatalogRoutes(fastify, pool, redis);
   registerAdminFloorRoutes(fastify, pool, env);
-  registerPublicCatalogRoutes(fastify, pool);
+  registerPublicCatalogRoutes(fastify, pool, redis);
   registerGuestSessionRoutes(fastify, { pool, env, rateLimiter });
   registerGuestOrderingRoutes(fastify, pool);
   registerStaffOrderRoutes(fastify, pool);

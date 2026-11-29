@@ -25,6 +25,8 @@ import {
   type EvaluableDeal,
 } from '@tableflow/shared';
 import { withTenantDb } from '@tableflow/db';
+import { invalidatePublicVenueCache } from '../lib/public-cache.js';
+import type { RedisManager } from '../lib/redis.js';
 import type { AuthenticatedActor } from '../plugins/auth.js';
 
 function requirePermittedActor(
@@ -219,7 +221,11 @@ const SETTINGS_SELECT_SQL = `
   LEFT JOIN venue_settings s ON s.venue_id = v.id
 `;
 
-export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): void {
+export function registerAdminOpsRoutes(
+  app: FastifyInstance,
+  pool: pg.Pool,
+  redis?: RedisManager,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.get(
@@ -294,6 +300,7 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
         });
         return deal;
       });
+      await invalidatePublicVenueCache(redis, pool, created.venueId);
       return reply.code(201).send(created);
     },
   );
@@ -312,7 +319,7 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
     },
     async (request) => {
       const actor = requirePermittedActor(request, Permission.MENU_EDIT);
-      return withTenantDb(pool, actor.tenantId, async (client) => {
+      const updated = await withTenantDb(pool, actor.tenantId, async (client) => {
         const beforeRes = await client.query<DealRow>(
           `SELECT id, venue_id, name, type, rule, schedule, stackable, priority, active_from, active_to, auto_apply
            FROM deals
@@ -359,6 +366,8 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
         });
         return after;
       });
+      await invalidatePublicVenueCache(redis, pool, updated.venueId);
+      return updated;
     },
   );
 
@@ -375,19 +384,21 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
     },
     async (request) => {
       const actor = requirePermittedActor(request, Permission.MENU_EDIT);
-      return withTenantDb(pool, actor.tenantId, async (client) => {
-        const res = await client.query<{ id: string }>(
-          `UPDATE deals SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+      const deletedRow = await withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ id: string; venue_id: string }>(
+          `UPDATE deals SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id, venue_id`,
           [request.params.id],
         );
-        requireFirstRow(res.rows, 'Deal not found');
+        const row = requireFirstRow(res.rows, 'Deal not found');
         await insertAudit(client, actor, request, {
           action: 'deal.delete',
           entity: 'deal',
           entityId: request.params.id,
         });
-        return { deleted: true as const, id: request.params.id };
+        return row;
       });
+      await invalidatePublicVenueCache(redis, pool, deletedRow.venue_id);
+      return { deleted: true as const, id: deletedRow.id };
     },
   );
 
@@ -469,7 +480,7 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
     },
     async (request) => {
       const actor = requirePermittedActor(request, Permission.SETTINGS_EDIT);
-      return withTenantDb(pool, actor.tenantId, async (client) => {
+      const after = await withTenantDb(pool, actor.tenantId, async (client) => {
         const venue = await resolveVenueForTenant(client, request.body.venueId);
         const currentRes = await client.query<SettingsRow>(
           `${SETTINGS_SELECT_SQL} WHERE v.id = $1 FOR UPDATE OF v`,
@@ -556,6 +567,8 @@ export function registerAdminOpsRoutes(app: FastifyInstance, pool: pg.Pool): voi
 
         return after;
       });
+      await invalidatePublicVenueCache(redis, pool, after.venueId);
+      return after;
     },
   );
 

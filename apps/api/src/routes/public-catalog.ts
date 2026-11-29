@@ -10,10 +10,17 @@ import {
   PublicVenueResponseSchema,
   resolveTranslation,
   translate,
+  type PublicMenuResponse,
   type SupportedLocale,
 } from '@tableflow/shared';
 import { withSystemDb } from '@tableflow/db';
 import { sha256Hex } from '../lib/crypto.js';
+import {
+  getPublicCacheJson,
+  getPublicMenuVersion,
+  setPublicCacheJson,
+} from '../lib/public-cache.js';
+import type { RedisManager } from '../lib/redis.js';
 
 const MenuQuerySchema = z.object({
   lang: z.string().min(2).max(10).optional(),
@@ -24,7 +31,11 @@ const MenuQuerySchema = z.object({
   at: z.string().datetime({ offset: true }).optional(),
 });
 
-export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool): void {
+export function registerPublicCatalogRoutes(
+  app: FastifyInstance,
+  pool: pg.Pool,
+  redis?: RedisManager,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.get(
@@ -42,6 +53,27 @@ export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool)
     },
     async (request) => {
       const { slug } = request.params;
+      const cacheKey = `tf:pub:venue:${slug}`;
+      const cached = await getPublicCacheJson<{
+        id: string;
+        slug: string;
+        name: string;
+        timezone: string;
+        defaultLocale: string;
+        supportedLocales: string[];
+        currency: string;
+        brandTheme: Record<string, unknown>;
+        features: Record<string, unknown>;
+        taxMode: 'inclusive' | 'exclusive';
+        serviceChargeBps: number;
+        tipPresetsBps: number[];
+        tipDefaultBps: number;
+        allergenDisclaimer: string;
+      }>(redis, cacheKey);
+      if (cached !== null) {
+        return cached;
+      }
+
       const row = await withSystemDb(pool, async (client) => {
         const res = await client.query<{
           id: string;
@@ -79,7 +111,7 @@ export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool)
       }
 
       const loc: SupportedLocale = row.default_locale === 'hi' ? 'hi' : 'en';
-      return {
+      const body = {
         id: row.id,
         slug: row.slug,
         name: row.name,
@@ -95,6 +127,8 @@ export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool)
         tipDefaultBps: row.tip_default_bps ?? 0,
         allergenDisclaimer: translate(loc, 'guest.allergenDisclaimer'),
       };
+      await setPublicCacheJson(redis, cacheKey, body);
+      return body;
     },
   );
 
@@ -116,6 +150,33 @@ export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool)
       const { slug } = request.params;
       const { lang, q, dietary, excludeAllergens, maxSpice, at } = request.query;
       const evalAt = at !== undefined ? new Date(at) : new Date();
+      const cacheEligible =
+        q === undefined &&
+        dietary === undefined &&
+        excludeAllergens === undefined &&
+        maxSpice === undefined &&
+        at === undefined;
+
+      let menuCacheKey: string | null = null;
+      if (cacheEligible) {
+        const ver = await getPublicMenuVersion(redis, slug);
+        menuCacheKey = `tf:pub:menu:${ver}:${slug}:${lang ?? 'default'}`;
+        const cachedMenu = await getPublicCacheJson<{
+          etag: string;
+          snapshot: Omit<PublicMenuResponse, 'generatedAt'>;
+        }>(redis, menuCacheKey);
+        if (cachedMenu !== null) {
+          reply.header('ETag', cachedMenu.etag);
+          reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+          if (request.headers['if-none-match'] === cachedMenu.etag) {
+            return reply.code(304).send();
+          }
+          return {
+            ...cachedMenu.snapshot,
+            generatedAt: evalAt.toISOString(),
+          };
+        }
+      }
 
       const excludedList =
         excludeAllergens !== undefined
@@ -499,6 +560,9 @@ export function registerPublicCatalogRoutes(app: FastifyInstance, pool: pg.Pool)
       });
 
       const etag = `W/"${sha256Hex(JSON.stringify(snapshot)).slice(0, 24)}"`;
+      if (menuCacheKey !== null) {
+        await setPublicCacheJson(redis, menuCacheKey, { etag, snapshot });
+      }
       reply.header('ETag', etag);
       reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
 
