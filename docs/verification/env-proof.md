@@ -69,3 +69,23 @@ This section supersedes historical completion wording above where it conflicts. 
 | Enforced coverage | `pnpm test:coverage --force` generated fresh summaries: shared `99.8%` lines / `97.35%` branches and API `95.56%` / `85.88%`. `money.ts`, `bill.ts`, and all state-machine files report `100%` branches. | VERIFIED |
 
 The complete evidence classification and reopened phase ledger are in [gap-report.md](gap-report.md).
+
+---
+
+## 5. Fresh Post-Edit Verification Run — 2026-11-29 19:10 IST
+
+Executed after fixing `OutboxPublisher.stop()` shutdown draining (`apps/api/src/realtime/outbox-publisher.ts`), enforcing P6 waiter section visibility/authorization (`apps/api/src/routes/service-requests.ts`), adding concurrent `Promise.all` claim race (`billing.integration.test.ts`), adding EN/HI receipt tax/service-charge/rounding snapshots (`packages/email/src/receipt.test.ts`), and adding live Call-Waiter floor-pulse latency assertion (`apps/e2e/src/multi-context.spec.ts`):
+
+| Check | Command | Exit | Observed Output |
+|---|---|---:|---|
+| Host binaries | `node -v`, `pnpm -v`, `redis-server --version`, `k6 version`, `psql --version` | `0` | Node `v22.23.5`, pnpm `9.15.4`, Redis `7.4.2`, k6 `v2.4.0`, PostgreSQL `17.12` |
+| Docker / sudo | `which docker`, `sudo -n true` | `1` | `docker` missing from `PATH`; `sudo` blocked (`no new privileges` / password required) |
+| Playwright browsers | `chromium.launch()`, `webkit.launch()`, `firefox.launch()` | `0` / `1` | `chromium 159.0.8154.6` & `webkit 27.2` launch cleanly; `firefox 1572` blocked in sandbox (`CanCreateUserNamespace() clone() failure: ENOSYS`) |
+| Migrate + Seed | `with-local-stack.sh` `db:migrate` + `seed` | `0` | `3 migrations found`, `No pending migrations to apply.`, `Demo venue (spiceco) already seeded with 45 items.` |
+| Strict Redis adapter | `vitest run src/__tests__/redis-adapter.integration.test.ts` (`ALLOW_DEGRADED_REDIS=false`) | `0` | `3 passed (3)` in `489ms` (`/readyz` 200/503, cross-instance Socket.IO + outbox pub/sub, shared Redis `429`) |
+| Compiled API `/readyz` + `k6` smoke | `node apps/api/dist/server.js` + `curl /readyz` + `k6 run infra/k6/smoke.js` | `0` | `{"status":"ready","checks":{"postgres":"up","redis":"up"}}`; `150` reqs (`9.90/s`), `0.00%` failed, `p(95) = 7.21ms` |
+| Build / Typecheck / Lint | `pnpm build && pnpm typecheck && pnpm lint` | `0` | `10/10` build, `17/17` typecheck, `17/17` lint (`0` errors) |
+| Root `pnpm test` | `pnpm test` (12 packages, 16 tasks) | `0` | `16 successful, 16 total`; `@tableflow/api` `18/18` files, `50/50` tests, `0` unhandled rejections |
+| Enforced Coverage | `pnpm test:coverage --force` | `0` | `shared 99.8% L / 97.35% B` (`money.ts`, `bill.ts`, `state-machines/**` `100%`), `api 95.55% L / 85.91% B`, `console 88.1% L / 72.21% B`, `guest 75.76% L / 75.65% B`, `worker 88.49% L / 87.71% B`, `email 93.22% L / 92.55% B`, `games 88.65% L / 83.07% B`, `payments 99.73% L / 78.44% B`, `ui 100%`, `db unit 98.93% L / 84.21% B` |
+| DB RLS integration | `pnpm --filter @tableflow/db test:integration` | `0` | `4 passed (4)` in `175ms` (`>= 40` tables `FORCE ROW LEVEL SECURITY` + all 3 append-only triggers) |
+| Backup & Restore drill | `./scripts/backup-restore-drill.sh` | `0` | `18,088,837 bytes`, `58` RLS policies, `3` append-only triggers, `1300 ms` RTO |

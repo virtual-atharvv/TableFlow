@@ -82,3 +82,17 @@ TURBO_UI=false NO_COLOR=1 CI=1 NEXT_PUBLIC_API_URL=http://localhost:4000 VITE_AP
 ## 4. `.gitignore` & CI Updates
 - Fixed [/.gitignore](file:///home/elliot/startup/.gitignore) with `!.env.production.example` right under `!.env.example`. Verified with `git check-ignore -v .env .env.example .env.production.example`: `.env` stays ignored (`.gitignore:13:.env`), while `.env.production.example` (containing `CHANGE_ME` placeholders only) and `.env.example` remain tracked.
 - Added root `"test:e2e"` script in [/package.json](file:///home/elliot/startup/package.json), `"env": ["NEXT_PUBLIC_API_URL", "VITE_API_URL"]` on `build` in [/turbo.json](file:///home/elliot/startup/turbo.json), and `e2e` + `test:coverage` enforcement in [/.github/workflows/ci.yml](file:///home/elliot/startup/.github/workflows/ci.yml).
+
+---
+
+## 5. Fresh Post-Edit E2E Pass (2026-11-29 19:09 IST)
+Re-executed `./node_modules/.bin/pnpm test:e2e` against the freshly built stack (`NEXT_PUBLIC_API_URL=http://localhost:4000`, `VITE_API_URL=http://localhost:4000`, `ALLOW_DEGRADED_REDIS=false`):
+- **Result**: `6 passed (40.6s)` (exit `0`).
+- **Scenarios (a)–(f)**:
+  - **`CONFIRM_TO_KDS_LATENCY_MS samples=[280,214,319,260,268] p50=268 p95=319`** (`< 500 ms` SLO).
+  - **`CALL_WAITER_PULSE_LATENCY_MS=303`** (`< 1000 ms` SLO from Guest `Notify Server` click to live SVG `g[data-table-code="T01"][data-pulse="true"]`).
+- **Accessibility, RTL & Vitals (`a11y-rtl-perf.spec.ts`)**:
+  - `axe-core` (with color-contrast enabled): `0` violations across Guest Menu/Cart/Bill & Console Floor/Orders/KDS/Cashier/Admin.
+  - Arabic RTL (`?lang=ar`, `390x844`): `[dir="rtl"]` visible, computed `direction === 'rtl'`, `scrollWidth <= clientWidth`.
+  - Chromium Web Vitals: `GUEST_PERF_METRICS {"ttfbMs":15,"domContentLoadedMs":46,"fcpMs":68,"lcpMs":308,"cls":0,"jsTransferBytes":158078}`.
+- **UI Flows (`ui-flows.spec.ts`)**: Admin `86` -> Guest `'Sold out'` live sync + restore, Floor `T12` nudge & `T18` QR rotation persistence, and 2-browser cross-table Tic-Tac-Toe Socket.IO sync all passed.
