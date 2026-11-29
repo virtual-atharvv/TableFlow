@@ -191,4 +191,43 @@ test.describe('P1 86-Sync, P2 FloorEditor Persistence & P9 Two-Browser Games E2E
       await ctxB.close();
     }
   });
+
+  test('rotates guest session cookie cleanly when one browser scans T15 then T16 and stores no token in localStorage', async ({
+    browser,
+  }) => {
+    const t15Url = qrUrls['T15'];
+    const t16Url = qrUrls['T16'];
+    if (t15Url === undefined || t16Url === undefined) {
+      throw new Error('Missing QR URLs for T15/T16');
+    }
+
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(t15Url);
+      await expect(page.getByText('Smoked Paneer Tikka')).toBeVisible();
+      const firstCookie = (await ctx.cookies()).find((c) => c.name === 'tf_guest')?.value ?? '';
+      expect(firstCookie.length).toBeGreaterThan(10);
+
+      // Verify zero guest session tokens leaked to localStorage (§1.7)
+      const lsKeys = await page.evaluate(() => Object.keys(window.localStorage));
+      expect(lsKeys.some((k) => k.includes('tf_guest_token'))).toBe(false);
+
+      // Add item on T15
+      const cardT15 = page.locator('article', { hasText: 'Smoked Paneer Tikka' }).first();
+      await cardT15.getByRole('button', { name: 'Select' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /Add to cart/i }).click();
+      await expect(page.getByText('1 item')).toBeVisible();
+
+      // Same browser navigates to T16 -> cookie rotates to T16, cart is fresh (not T15's cart)
+      await page.goto(t16Url);
+      await expect(page.getByText('Dahi Puri Chaat')).toBeVisible();
+      await expect(page.getByText('0 items')).toBeVisible();
+      const secondCookie = (await ctx.cookies()).find((c) => c.name === 'tf_guest')?.value ?? '';
+      expect(secondCookie.length).toBeGreaterThan(10);
+      expect(secondCookie).not.toBe(firstCookie);
+    } finally {
+      await ctx.close();
+    }
+  });
 });

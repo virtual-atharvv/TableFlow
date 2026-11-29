@@ -21,6 +21,7 @@ import {
   listMessageKeys,
   uuidv7,
 } from '../index.js';
+import { formatMinorCurrency as formatMinorClient } from '../client.js';
 
 describe('events, env, schemas, and i18n', () => {
   it('parses valid realtime rooms and rejects malformed ones', () => {
@@ -164,5 +165,7 @@ describe('events, env, schemas, and i18n', () => {
       expect(hiVal).not.toBe(key);
       expect(pseudoLocalize(enVal).length).toBeGreaterThan(enVal.length);
     }
+    expect(() => formatMinorClient(12.34, 'INR')).toThrow(RangeError);
+    expect(formatMinorClient(12500, 'INR')).toContain('125.00');
   });
 });

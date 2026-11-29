@@ -560,6 +560,84 @@ describe('Phase P2 Floor, QR Signing, Join Modes & 20-Scan Concurrency (real Pos
         await client.query(`DELETE FROM sections WHERE id = $1`, [newSec.json<{ id: string }>().id]);
         await client.query(`DELETE FROM floors WHERE id = $1`, [newFloor.json<{ id: string }>().id]);
       });
+
+      // D10 root fix regression: resolving a second table in the same cookie jar rotates tf_guest cookie
+      const tOtherCode = `R${uuidv7().slice(-4).toUpperCase()}`;
+      const tOtherRes = await app.fastify.inject({
+        method: 'POST',
+        url: '/v1/admin/tables',
+        headers: { authorization: `Bearer ${managerToken}` },
+        payload: { venueId: floors.venueId, floorId, code: tOtherCode, label: `Rotate ${tOtherCode}` },
+      });
+      const tOtherId = tOtherRes.json<{ id: string }>().id;
+      const rotOther = await app.fastify.inject({
+        method: 'POST',
+        url: `/v1/admin/tables/${tOtherId}/qr/rotate`,
+        headers: { authorization: `Bearer ${managerToken}` },
+      });
+      const sigOther = new URL(rotOther.json<{ qrUrl: string }>().qrUrl).searchParams.get('k') ?? '';
+      try {
+        const resT1 = await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/sessions/resolve',
+          remoteAddress: '10.1.0.9',
+          payload: { venueSlug: 'spiceco', tableCode: code, k: sig, displayName: 'CookieGuest' },
+        });
+        const cookieT1 = resT1.cookies.find((c) => c.name === 'tf_guest')?.value ?? '';
+        expect(cookieT1.length).toBeGreaterThan(10);
+
+        const resT2 = await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/sessions/resolve',
+          remoteAddress: '10.1.0.9',
+          cookies: { tf_guest: cookieT1 },
+          payload: { venueSlug: 'spiceco', tableCode: tOtherCode, k: sigOther, displayName: 'CookieGuest' },
+        });
+        expect(resT2.statusCode).toBe(200);
+        const cookieT2 = resT2.cookies.find((c) => c.name === 'tf_guest')?.value ?? '';
+        expect(cookieT2.length).toBeGreaterThan(10);
+        expect(cookieT2).not.toBe(cookieT1);
+
+        // Cookie-only session fetch (no Authorization header) must resolve to the NEW table
+        const sessCheck = await app.fastify.inject({
+          method: 'GET',
+          url: '/v1/guest/session',
+          cookies: { tf_guest: cookieT2 },
+        });
+        expect(sessCheck.statusCode).toBe(200);
+        expect(sessCheck.json<{ table: { code: string } }>().table.code).toBe(tOtherCode);
+
+        // When second table requires staff_code (202), previous table cookie must be cleared
+        await withSystemDb(adminPool, async (client) => {
+          await client.query(`UPDATE venue_settings SET session_join_mode = 'staff_code' WHERE venue_id = $1`, [
+            floors.venueId,
+          ]);
+        });
+        await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/sessions/resolve',
+          remoteAddress: '10.1.0.10',
+          payload: { venueSlug: 'spiceco', tableCode: code, k: sig, displayName: 'HostA' },
+        });
+        const pendingT1 = await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/sessions/resolve',
+          remoteAddress: '10.1.0.11',
+          cookies: { tf_guest: cookieT2 },
+          payload: { venueSlug: 'spiceco', tableCode: code, k: sig },
+        });
+        expect(pendingT1.statusCode).toBe(202);
+        const clearedCookie = pendingT1.cookies.find((c) => c.name === 'tf_guest');
+        expect(clearedCookie?.value).toBe('');
+      } finally {
+        await withSystemDb(adminPool, async (client) => {
+          await client.query(`UPDATE venue_settings SET session_join_mode = 'open' WHERE venue_id = $1`, [
+            floors.venueId,
+          ]);
+          await client.query(`DELETE FROM table_sessions WHERE table_id = $1`, [tOtherId]);
+          await client.query(`DELETE FROM tables WHERE id = $1`, [tOtherId]);
+        });
+      }
     } finally {
       await withSystemDb(adminPool, async (client) => {
         await client.query(`UPDATE venue_settings SET session_join_mode = 'open' WHERE venue_id = $1`, [

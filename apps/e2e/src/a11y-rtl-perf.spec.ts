@@ -105,7 +105,7 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
     }
   });
 
-  test('meets guest menu route Core Web Vitals & JS payload budgets in Chromium', async ({
+  test('meets guest menu route Core Web Vitals & JS payload budgets under CDP Slow 4G + 4x CPU throttling', async ({
     browser,
   }) => {
     const t10Url = qrUrls['T10'];
@@ -115,17 +115,33 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
 
     const perfCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await perfCtx.newPage();
+    const cdp = await perfCtx.newCDPSession(page);
     try {
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        downloadThroughput: (1.6 * 1024 * 1024) / 8, // 1.6 Mbps Slow 4G
+        uploadThroughput: (750 * 1024) / 8, // 750 Kbps
+        latency: 150, // 150 ms RTT
+      });
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
       await page.addInitScript(() => {
-        (window as unknown as { __tfCls: number; __tfLcp: number }).__tfCls = 0;
-        (window as unknown as { __tfCls: number; __tfLcp: number }).__tfLcp = 0;
+        const w = window as unknown as {
+          __tfCls: number;
+          __tfLcp: number;
+          __tfInpMax: number;
+        };
+        w.__tfCls = 0;
+        w.__tfLcp = 0;
+        w.__tfInpMax = 0;
         new PerformanceObserver((list) => {
           for (const entry of list.getEntries() as unknown as Array<{
             hadRecentInput?: boolean;
             value?: number;
           }>) {
             if (!entry.hadRecentInput && typeof entry.value === 'number') {
-              (window as unknown as { __tfCls: number }).__tfCls += entry.value;
+              w.__tfCls += entry.value;
             }
           }
         }).observe({ type: 'layout-shift', buffered: true });
@@ -133,15 +149,27 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
           const entries = list.getEntries();
           const last = entries[entries.length - 1];
           if (last !== undefined) {
-            (window as unknown as { __tfLcp: number }).__tfLcp = Math.round(last.startTime);
+            w.__tfLcp = Math.round(last.startTime);
           }
         }).observe({ type: 'largest-contentful-paint', buffered: true });
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as unknown as Array<{
+            interactionId?: number;
+            duration?: number;
+          }>) {
+            if (typeof entry.duration === 'number') {
+              w.__tfInpMax = Math.max(w.__tfInpMax, Math.round(entry.duration));
+            }
+          }
+        }).observe({ type: 'event', buffered: true, durationThreshold: 16 } as PerformanceObserverInit);
       });
 
       await page.goto(t10Url, { waitUntil: 'load' });
       await expect(page.getByText('Smoked Paneer Tikka')).toBeVisible();
-      // Trigger input/visibility flush so Chromium emits finalized LCP entry
-      await page.mouse.click(10, 10);
+
+      // Trigger real user interaction under 4x CPU throttling to capture INP & finalize LCP
+      await page.getByRole('button', { name: 'Veg', exact: true }).click();
+      await page.waitForTimeout(100);
 
       const metrics = await page.evaluate(() => {
         const nav = performance.getEntriesByType('navigation')[0] as
@@ -153,24 +181,30 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
           performance.getEntriesByType('resource') as PerformanceResourceTiming[]
         ).filter((r) => r.initiatorType === 'script');
         const totalJsBytes = scripts.reduce((sum, s) => sum + (s.transferSize || s.encodedBodySize || 0), 0);
-        const lcp = (window as unknown as { __tfLcp?: number }).__tfLcp ?? 0;
+        const w = window as unknown as {
+          __tfLcp?: number;
+          __tfCls?: number;
+          __tfInpMax?: number;
+        };
         return {
           ttfbMs: nav ? Math.round(nav.responseStart - nav.requestStart) : 0,
           domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : 0,
           fcpMs: Math.round(fcp),
-          lcpMs: lcp > 0 ? lcp : Math.round(fcp),
-          cls: Number(((window as unknown as { __tfCls?: number }).__tfCls ?? 0).toFixed(4)),
+          lcpMs: (w.__tfLcp ?? 0) > 0 ? (w.__tfLcp ?? 0) : Math.round(fcp),
+          inpMs: w.__tfInpMax ?? 0,
+          cls: Number((w.__tfCls ?? 0).toFixed(4)),
           jsTransferBytes: totalJsBytes,
+          scriptCount: scripts.length,
         };
       });
 
-      console.log(`GUEST_PERF_METRICS ${JSON.stringify(metrics)}`);
-      expect(metrics.ttfbMs).toBeLessThan(600);
-      expect(metrics.fcpMs).toBeLessThan(1800);
-      expect(metrics.lcpMs).toBeLessThan(2000);
-      expect(metrics.cls).toBeLessThan(0.1);
-      expect(metrics.jsTransferBytes).toBeLessThan(350 * 1024);
+      console.log(`GUEST_THROTTLED_PERF_METRICS ${JSON.stringify(metrics)}`);
+      expect(metrics.lcpMs).toBeLessThanOrEqual(2000);
+      expect(metrics.inpMs).toBeLessThanOrEqual(200);
+      expect(metrics.cls).toBeLessThanOrEqual(0.05);
+      expect(metrics.jsTransferBytes).toBeLessThanOrEqual(150 * 1024);
     } finally {
+      await cdp.detach().catch(() => undefined);
       await perfCtx.close();
     }
   });
