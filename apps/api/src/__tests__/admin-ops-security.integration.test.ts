@@ -12,6 +12,7 @@ import {
 import { createPgPool, withSystemDb } from '@tableflow/db';
 import { buildApp, type BuiltApp } from '../app.js';
 import { hashSecret } from '../lib/crypto.js';
+import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
 
 const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
@@ -41,8 +42,7 @@ describe('Phase P10 Admin Completeness, Deals Simulator, Reports/CSV, RBAC & Cro
     const env = parseEnv(ApiEnvSchema, {
       NODE_ENV: 'test',
       DATABASE_URL: runtimeDbUrl,
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
-      ALLOW_DEGRADED_REDIS: 'true',
+      ...testRedisConfig(),
       LOG_LEVEL: 'silent',
       JWT_ACCESS_SECRET: 'p10-test-access-secret-minimum-32-chars-1',
       JWT_REFRESH_SECRET: 'p10-test-refresh-secret-minimum-32-chars-2',
@@ -51,6 +51,7 @@ describe('Phase P10 Admin Completeness, Deals Simulator, Reports/CSV, RBAC & Cro
       DATA_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     });
     built = await buildApp({ env });
+    await resetTestRateLimits(built);
 
     const [oRes, mRes, cRes, wRes] = await Promise.all([
       built.fastify.inject({

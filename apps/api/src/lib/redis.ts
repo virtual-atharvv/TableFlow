@@ -6,6 +6,7 @@ export type RedisHealth = 'up' | 'degraded' | 'down';
 export class RedisManager {
   private client: Redis | null = null;
   private status: RedisHealth = 'down';
+  private hasConnected = false;
 
   constructor(
     private readonly redisUrl: string,
@@ -31,11 +32,13 @@ export class RedisManager {
       await client.ping();
       this.client = client;
       this.status = 'up';
+      this.hasConnected = true;
       return 'up';
     } catch (err) {
       await client.quit().catch(() => {
         client.disconnect();
       });
+      this.client = null;
       if (this.allowDegraded) {
         this.logger.warn(
           { err: err instanceof Error ? err.message : String(err) },
@@ -55,6 +58,9 @@ export class RedisManager {
 
   async checkHealth(): Promise<RedisHealth> {
     if (this.client === null) {
+      if (this.hasConnected) {
+        return this.connect();
+      }
       return this.allowDegraded ? 'degraded' : 'down';
     }
     try {
@@ -62,12 +68,21 @@ export class RedisManager {
       this.status = 'up';
       return 'up';
     } catch {
+      if (this.client.status === 'end' || this.client.status === 'close') {
+        const stale = this.client;
+        this.client = null;
+        await stale.quit().catch(() => {
+          stale.disconnect();
+        });
+        return this.connect();
+      }
       this.status = this.allowDegraded ? 'degraded' : 'down';
       return this.status;
     }
   }
 
   async close(): Promise<void> {
+    this.hasConnected = false;
     if (this.client !== null) {
       const c = this.client;
       this.client = null;

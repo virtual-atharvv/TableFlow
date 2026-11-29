@@ -15,6 +15,7 @@ import { createPgPool, withSystemDb } from '@tableflow/db';
 import type { InMemoryEmailProvider } from '@tableflow/email';
 import { buildApp, type BuiltApp } from '../app.js';
 import { dispatchReceiptDelivery } from '../routes/receipts-reviews.js';
+import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
 
 const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
@@ -40,8 +41,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
     const env = parseEnv(ApiEnvSchema, {
       NODE_ENV: 'test',
       DATABASE_URL: runtimeDbUrl,
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
-      ALLOW_DEGRADED_REDIS: 'true',
+      ...testRedisConfig(),
       LOG_LEVEL: 'silent',
       JWT_ACCESS_SECRET: 'p8-test-access-secret-minimum-32-chars-01',
       JWT_REFRESH_SECRET: 'p8-test-refresh-secret-minimum-32-chars-02',
@@ -50,6 +50,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
       DATA_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     });
     built = await buildApp({ env });
+    await resetTestRateLimits(built);
 
     const [mLogin, wLogin, cLogin] = await Promise.all([
       built.fastify.inject({
@@ -490,7 +491,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
         env: parseEnv(ApiEnvSchema, {
           NODE_ENV: 'test',
           DATABASE_URL: runtimeDbUrl,
-          ALLOW_DEGRADED_REDIS: 'true',
+          ...testRedisConfig(),
           LOG_LEVEL: 'silent',
           JWT_ACCESS_SECRET: 'p8-test-access-secret-minimum-32-chars-01',
           JWT_REFRESH_SECRET: 'p8-test-refresh-secret-minimum-32-chars-02',

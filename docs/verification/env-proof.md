@@ -1,0 +1,55 @@
+# Step 1 Verification — Real Stack Proof & Baseline Run
+
+Date: 2026-11-29
+Host OS: Debian GNU/Linux 13 (`trixie`), non-root user `elliot`, shell `zsh` / `bash`
+
+## 1. Host Toolchain & Infrastructure Status
+
+| Dependency | Version / Path | Status | Verification Command & Output |
+|---|---|---|---|
+| Node.js | `v22.23.5` (`/home/elliot/.nvm/versions/node/v22.23.5/bin/node`) | VERIFIED | `node -v` -> `v22.23.5` (exit 0) |
+| pnpm | `9.15.4` (`/home/elliot/startup/node_modules/.bin/pnpm`) | VERIFIED | `./node_modules/.bin/pnpm -v` -> `9.15.4` (exit 0) |
+| PostgreSQL | `17.12 (Debian 17.12-0+deb13u1)` (`/usr/lib/postgresql/17/bin/psql`) | VERIFIED | Ephemeral/local instance on `127.0.0.1:55432` via `scripts/with-local-stack.sh` |
+| Redis | `7.4.2` (`/home/elliot/.local/bin/redis-server`, `redis-cli`) | VERIFIED | `redis-server --version` -> `Redis server v=7.4.2 sha=00000000:1 malloc=libc bits=64 build=682eeb2c936d11c8`; `redis-cli ping` -> `PONG` (exit 0) |
+| k6 | `v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)` (`/home/elliot/.local/bin/k6`) | VERIFIED | `k6 version` (exit 0) |
+| Playwright browsers | `chromium-1255`, `chromium_headless_shell-1255`, `firefox-1572`, `webkit-2388`, `ffmpeg-1013` (`/home/elliot/.cache/ms-playwright/`) | VERIFIED | Downloaded via `playwright install chromium firefox webkit`; `ldd` shared-library checks passed with zero missing `.so` deps |
+| Docker Engine + `docker compose` | `docker-compose-plugin 5.7.2`, `docker-buildx-plugin 0.39.0`, `containerd.io 2.4.2-4~debian.13~trixie`; NO `docker` binary/daemon | BLOCKED (sudo required) | `which docker` returned empty; `sudo -n true` failed (`sudo: a password is required`). Logged in `Mind.md -> HUMAN ACTIONS NEEDED`. Replaced compose services on this host with real native PG 17.12 + Redis 7.4.2 via `scripts/with-local-stack.sh`. |
+
+## 2. Production Bugs Discovered & Fixed While Booting Real Redis (`ALLOW_DEGRADED_REDIS=false`)
+
+1. **Bug: Socket.IO Redis Adapter crashed/rejected on boot with live Redis (`apps/api/src/realtime/gateway.ts`, `apps/api/src/app.ts`)**
+   - When `RedisManager` connected to real Redis `7.4.2`, `createRealtimeGateway` called `redisClient.duplicate()`, inheriting `{ lazyConnect: true, enableOfflineQueue: false }`, and passed the unconnected clients directly to `createAdapter(pubClient, subClient)` without awaiting `.connect()`, attaching error listeners, or closing them on `BuiltApp.close()`.
+   - Initial API test run against live Redis failed with **96 unhandled rejections** (`Error: Stream isn't writeable and enableOfflineQueue options is false`).
+   - **Fix**: Updated `createRealtimeGateway` (`apps/api/src/realtime/gateway.ts`) to duplicate `pubClient`/`subClient` with `{ lazyConnect: true, enableOfflineQueue: true, retryStrategy }`, attach error listeners, await `Promise.all([pubClient.connect(), subClient.connect()])` before `io.adapter(createAdapter(pubClient, subClient))`, and expose `closeAdapter` wired into `BuiltApp.close()` (`apps/api/src/app.ts`).
+   - Updated `RedisManager.checkHealth()` (`apps/api/src/lib/redis.ts`) to recover (`reconnect`) if a previously connected client transitions to `'end'`/`'close'`.
+
+2. **Test Isolation Bug Exposed Under Shared Live Redis (`apps/api/src/__tests__/`)**
+   - 11 existing integration test files hardcoded `ALLOW_DEGRADED_REDIS: 'true'` and shared seeded `manager@spiceco.local` / `waiter1@spiceco.local` logins from `127.0.0.1` across sequential suites, tripping the real Redis 5/60s login rate limit (`429`) once Redis went live.
+   - Added `apps/api/src/__tests__/test-helpers.ts` (`testRedisConfig()` honoring `process.env.ALLOW_DEGRADED_REDIS`, plus `resetTestRateLimits()` clearing `rl:*` keys between independent suites in `beforeAll` without altering the production limiter).
+
+## 3. Real Stack Proof (`ALLOW_DEGRADED_REDIS=false`, PG 17.12 + Redis 7.4.2)
+
+### A. Migrations & Seed
+Command: `./scripts/with-local-stack.sh bash -c 'DATABASE_URL="$DIRECT_DATABASE_URL" ./node_modules/.bin/pnpm db:migrate && ./node_modules/.bin/pnpm --filter @tableflow/db seed'` (exit 0)
+- `prisma migrate deploy`: `3 migrations found in prisma/migrations`, `No pending migrations to apply.`
+- `seed.ts`: `Demo venue (spiceco) already seeded with 45 items.`
+
+### B. Cross-Instance Socket.IO Redis Adapter, Redis Pub/Sub & Rate Limit (`apps/api/src/__tests__/redis-adapter.integration.test.ts`)
+Command: `./scripts/with-local-stack.sh ./node_modules/.bin/pnpm --filter @tableflow/api exec vitest run src/__tests__/redis-adapter.integration.test.ts` -> **exit 0 (3/3 passed in 385ms)**
+Proved with `ALLOW_DEGRADED_REDIS=false`:
+1. Both `app1` and `app2` report `GET /readyz` -> `200 { status: 'ready', checks: { postgres: 'up', redis: 'up' } }`; `strictDownApp` pointing to unreachable Redis reports `503 { status: 'unavailable', checks: { postgres: 'up', redis: 'down' } }`.
+2. Client connected ONLY to `app2` receives direct `app1.io.to(room).emit('adapter:probe', ...)` AND a real PostgreSQL `outbox_events` row (`order.confirmed`) flushed by `app1.outboxPublisher.flushOnce()` (with `app2.outboxPublisher` disabled via `skipRealtime: true`) via Redis adapter pub/sub. Direct `ioredis` `publish`/`subscribe` returned `1` delivered subscriber and exact payload.
+3. Cross-instance Redis rate limit: 3 `POST /v1/auth/login` requests on `app1` + 2 on `app2` allowed; live Redis counter `rl:login:127.0.0.1:<email>` verified at `'5'` with `TTL > 0`; 6th request on `app2` returned HTTP `429` (`RATE_LIMIT_EXCEEDED`) with `Retry-After`.
+
+### C. Build, Typecheck, Lint, Unit, DB Integration & Coverage Runs
+Executed under live PG 17.12 + Redis 7.4.2 (`ALLOW_DEGRADED_REDIS=false`):
+
+| Command | Exit Code | Observed Result |
+|---|---|---|
+| `./node_modules/.bin/pnpm build` | `0` | 11 workspace packages built cleanly |
+| `./node_modules/.bin/pnpm typecheck` | `0` | Clean across all packages |
+| `./node_modules/.bin/pnpm lint` | `0` | Clean (`0` errors) across all packages |
+| `./node_modules/.bin/pnpm test:unit` | `0` | All 10 unit-test packages passed (`78` unit tests across `25` files: `shared` 44/12, `console` 9/1, `api` 6/1, `games` 5/2, `guest` 3/2, `email` 3/2, `payments` 3/1, `ui` 2/1, `worker` 2/2, `db` 1/1) |
+| `./node_modules/.bin/pnpm --filter @tableflow/db test:integration` | `0` | `rls.integration.test.ts`: **4/4 passed** (102ms) |
+| `./node_modules/.bin/pnpm --filter @tableflow/api test:coverage` | `0` | **13 passed (13)** files, **35 passed (35)** tests (9.15s test time): **91.78% Stmts / 75.81% Branch / 96.74% Funcs / 91.78% Lines** (NOTE: `@tableflow/api` vitest config currently sets `branches: 75`, violating §1.5's 85% requirement) |
+| `./node_modules/.bin/pnpm test:coverage` (root turbo) | **`1` (FAIL)** | **`@tableflow/shared` FAILED branch threshold (`93.18%` branches < `95%`)**: `bill.ts` 93.02%, `money.ts` 94.87%, `deals.ts` 84.61%, `routing.ts` 88.23%, `catalog.ts` 89.09%, `env.ts` 80%, `i18n.ts` 85.71%, `id.ts` 87.5%, `ordering.ts` 91.66%. Meanwhile 8 other packages (`guest`, `console`, `worker`, `ui`, `games`, `payments`, `email`, `db`) have NO `test:coverage` script and lack `@vitest/coverage-v8`. |

@@ -77,7 +77,14 @@ function isActorAuthorizedForRoom(
   return venueBelongsToTenant;
 }
 
-export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<SocketIOServer> {
+export interface RealtimeGatewayHandle {
+  readonly io: SocketIOServer;
+  readonly closeAdapter: () => Promise<void>;
+}
+
+export async function createRealtimeGateway(
+  deps: RealtimeGatewayDeps,
+): Promise<RealtimeGatewayHandle> {
   const io = new SocketIOServer(deps.httpServer, {
     cors: {
       origin: [deps.env.GUEST_PUBLIC_URL, deps.env.CONSOLE_PUBLIC_URL],
@@ -89,10 +96,57 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
   });
 
   const redisClient = deps.redisManager.getClient();
+  let closeAdapter = async (): Promise<void> => {};
   if (redisClient !== null) {
-    const pubClient = redisClient.duplicate();
-    const subClient = redisClient.duplicate();
-    io.adapter(createAdapter(pubClient, subClient));
+    // Duplicated pub/sub clients must enable offline queue and connect before attaching
+    // the adapter, because @socket.io/redis-adapter calls psubscribe immediately.
+    const pubClient = redisClient.duplicate({
+      lazyConnect: true,
+      enableOfflineQueue: true,
+      retryStrategy: (times) => Math.min(times * 200, 2000),
+    });
+    const subClient = redisClient.duplicate({
+      lazyConnect: true,
+      enableOfflineQueue: true,
+      retryStrategy: (times) => Math.min(times * 200, 2000),
+    });
+    pubClient.on('error', (err) => {
+      deps.logger.warn({ err: err.message }, 'Socket.IO Redis pubClient error');
+    });
+    subClient.on('error', (err) => {
+      deps.logger.warn({ err: err.message }, 'Socket.IO Redis subClient error');
+    });
+
+    try {
+      await Promise.all([pubClient.connect(), subClient.connect()]);
+      io.adapter(createAdapter(pubClient, subClient));
+      closeAdapter = async () => {
+        await Promise.all([
+          pubClient.quit().catch(() => {
+            pubClient.disconnect();
+          }),
+          subClient.quit().catch(() => {
+            subClient.disconnect();
+          }),
+        ]);
+      };
+    } catch (err) {
+      await Promise.all([
+        pubClient.quit().catch(() => {
+          pubClient.disconnect();
+        }),
+        subClient.quit().catch(() => {
+          subClient.disconnect();
+        }),
+      ]);
+      if (!deps.env.ALLOW_DEGRADED_REDIS) {
+        throw err;
+      }
+      deps.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Socket.IO Redis adapter connection failed; falling back to local adapter',
+      );
+    }
   }
 
   io.use((socket: Socket, next) => {
@@ -229,5 +283,5 @@ export async function createRealtimeGateway(deps: RealtimeGatewayDeps): Promise<
     });
   });
 
-  return io;
+  return { io, closeAdapter };
 }

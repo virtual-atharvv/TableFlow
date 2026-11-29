@@ -9,6 +9,7 @@ import {
 } from '@tableflow/shared';
 import { createPgPool, withSystemDb } from '@tableflow/db';
 import { buildApp, type BuiltApp } from '../app.js';
+import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
 
 const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
@@ -33,8 +34,7 @@ describe('Phase P3 Shared Cart, Server Pricing, Idempotency & Guest Orders (real
     const env = parseEnv(ApiEnvSchema, {
       NODE_ENV: 'test',
       DATABASE_URL: runtimeDbUrl,
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
-      ALLOW_DEGRADED_REDIS: 'true',
+      ...testRedisConfig(),
       LOG_LEVEL: 'silent',
       JWT_ACCESS_SECRET: 'p3-test-access-secret-minimum-32-chars-01',
       JWT_REFRESH_SECRET: 'p3-test-refresh-secret-minimum-32-chars-02',
@@ -43,6 +43,7 @@ describe('Phase P3 Shared Cart, Server Pricing, Idempotency & Guest Orders (real
       DATA_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     });
     built = await buildApp({ env });
+    await resetTestRateLimits(built);
     baseUrl = await built.fastify.listen({ port: 0, host: '127.0.0.1' });
 
     const loginRes = await built.fastify.inject({

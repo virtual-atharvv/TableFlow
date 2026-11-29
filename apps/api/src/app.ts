@@ -54,6 +54,7 @@ export interface BuiltApp {
   readonly outboxPublisher: OutboxPublisher;
   readonly pool: pg.Pool;
   readonly redis: RedisManager;
+  readonly rateLimiter: RateLimiter;
   readonly metrics: MetricsRegistry;
   readonly paymentRegistry: PaymentProviderRegistry;
   readonly emailProvider: EmailProvider;
@@ -250,7 +251,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerEngagementRoutes(fastify, { pool, env, rateLimiter });
   registerSyncRoutes(fastify, pool);
 
-  const io = await createRealtimeGateway({
+  const { io, closeAdapter } = await createRealtimeGateway({
     httpServer: fastify.server,
     env,
     pool,
@@ -270,6 +271,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     outboxPublisher,
     pool,
     redis,
+    rateLimiter,
     metrics,
     paymentRegistry,
     emailProvider,
@@ -277,6 +279,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     async close() {
       await outboxPublisher.stop();
       await io.close();
+      await closeAdapter();
       await fastify.close();
       await redis.close();
       if (options.pool === undefined) {

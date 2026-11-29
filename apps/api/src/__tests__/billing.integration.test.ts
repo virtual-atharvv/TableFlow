@@ -12,6 +12,7 @@ import { createPgPool, withSystemDb } from '@tableflow/db';
 import type { MockPaymentProvider } from '@tableflow/payments';
 import { buildApp, type BuiltApp } from '../app.js';
 import { reconcileStalePendingPayments } from '../routes/billing-sync.js';
+import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
 
 const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
@@ -39,8 +40,7 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
     const env = parseEnv(ApiEnvSchema, {
       NODE_ENV: 'test',
       DATABASE_URL: runtimeDbUrl,
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
-      ALLOW_DEGRADED_REDIS: 'true',
+      ...testRedisConfig(),
       LOG_LEVEL: 'silent',
       JWT_ACCESS_SECRET: 'p7-test-access-secret-minimum-32-chars-01',
       JWT_REFRESH_SECRET: 'p7-test-refresh-secret-minimum-32-chars-02',
@@ -51,6 +51,7 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
       RAZORPAY_WEBHOOK_SECRET: razorpayWebhookSecret,
     });
     built = await buildApp({ env });
+    await resetTestRateLimits(built);
 
     const [mLogin, wLogin, cLogin] = await Promise.all([
       built.fastify.inject({
