@@ -46,7 +46,7 @@ describe('Button & DesignTokens', () => {
     const { rerender } = render(<Button loading>Submit</Button>);
     const btn = screen.getByRole('button');
     expect(btn.getAttribute('aria-busy')).toBe('true');
-    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(btn.hasAttribute('disabled')).toBe(true);
     expect(btn.textContent).toBe('Processing…');
 
     rerender(
@@ -54,7 +54,7 @@ describe('Button & DesignTokens', () => {
         Locked
       </Button>,
     );
-    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button').getAttribute('type')).toBe('submit');
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEmailProvider,
   decryptAesGcmField,
-  InMemoryEmailProvider,
+  type InMemoryEmailProvider,
   ResendEmailProvider,
   signReceiptToken,
   SmtpEmailProvider,

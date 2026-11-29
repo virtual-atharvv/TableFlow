@@ -20,10 +20,10 @@ describe('worker queues & lifecycle', () => {
     expect(rt.mode).toBe('degraded');
     await rt.close();
 
-    const strictEnv = parseEnv(WorkerEnvSchema, {
+    const strictEnv = {
       ...degradedEnv,
-      ALLOW_DEGRADED_REDIS: 'false',
-    });
+      ALLOW_DEGRADED_REDIS: false,
+    };
     await expect(startWorker(strictEnv)).rejects.toThrow();
   });
 

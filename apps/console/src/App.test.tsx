@@ -101,6 +101,7 @@ describe('ConsoleShell & AdminMenuManager', () => {
     );
 
     expect(screen.getByRole('img', { name: 'Interactive restaurant floor map' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nudge Right (+20px)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rotate QR Key' }));
     expect(screen.getByText(/QR v2/)).toBeTruthy();
 
@@ -186,11 +187,17 @@ describe('ConsoleShell & AdminMenuManager', () => {
     expect(screen.getByText(/1 awaiting confirmation/i)).toBeTruthy();
     expect(screen.getByText('Manager needed to void served')).toBeTruthy();
 
+    fireEvent.change(screen.getByLabelText(/Rejection reason/i), {
+      target: { value: '86 paneer today' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Fire/i }));
     expect(screen.getByText(/0 awaiting confirmation/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Void Paneer Tikka' }));
     expect(screen.getByText(/Tandoor · voided/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Floor' }));
+    expect(screen.getByRole('img', { name: 'Interactive restaurant floor map' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Orders' }));
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
@@ -245,12 +252,18 @@ describe('ConsoleShell & AdminMenuManager', () => {
     expect(screen.getByText(/ALLERGY ALERT: NUTS, MILK/)).toBeTruthy();
     expect(screen.getByText(/OVERDUE/)).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tandoor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expo (All Stations)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Screen Awake' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bump Murgh Malai Tikka' }));
     expect(screen.getByRole('button', { name: 'Recall Murgh Malai Tikka' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Serve Murgh Malai Tikka' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Recall Murgh Malai Tikka' }));
     expect(screen.getByRole('button', { name: 'Bump Murgh Malai Tikka' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Bump Murgh Malai Tikka' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Serve Murgh Malai Tikka' }));
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
@@ -380,6 +393,11 @@ describe('ConsoleShell & AdminMenuManager', () => {
       />,
     );
     expect(screen.queryByText(/Comp \(Manager\)/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Table 1 · Rem/ }));
+    fireEvent.change(screen.getByLabelText('Adjustment'), { target: { value: 'discount' } });
+    fireEvent.change(screen.getByLabelText(/Amount \(INR\)/), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText(/^Reason$/), { target: { value: 'Promo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Adjustment' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Cash Collected' }));
     expect(screen.queryByRole('button', { name: /Refund Full/i })).toBeNull();
 
@@ -442,6 +460,7 @@ describe('ConsoleShell & AdminMenuManager', () => {
         ]}
       />,
     );
+    fireEvent.change(screen.getByLabelText('Refund reason'), { target: { value: 'Cold food' } });
     fireEvent.click(screen.getByRole('button', { name: /Refund Full/i }));
     expect(screen.getByText(/Status: OPEN/)).toBeTruthy();
     expect(screen.getByText(/URGENT · CAN WE MAKE IT RIGHT\?/)).toBeTruthy();

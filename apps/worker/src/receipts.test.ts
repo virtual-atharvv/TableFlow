@@ -209,9 +209,9 @@ describe('worker receipt dispatcher & retry backoff', () => {
 
     // Non-Error string rejection -> retried: 1 (not failed)
     const throwingProvider = new InMemoryEmailProvider();
-    throwingProvider.send = (async () => {
-      throw 'string-failure';
-    }) as typeof throwingProvider.send;
+    throwingProvider.send = vi
+      .fn()
+      .mockRejectedValueOnce('string-failure') as unknown as typeof throwingProvider.send;
     const retryRes = await processQueuedReceipts(pool, {
       dataEncryptionKey: keyB64,
       tokenSecret: 'test-token-secret-32-chars-12345',

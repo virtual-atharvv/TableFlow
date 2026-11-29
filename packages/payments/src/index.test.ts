@@ -130,7 +130,7 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
   });
 
   it('handles missing credentials, Stripe/Razorpay HTTP calls via fetch, and webhook variants', async () => {
-    const emptyStripe = new StripePaymentProvider('', '', '');
+    const emptyStripe = new StripePaymentProvider('', '');
     await expect(
       emptyStripe.createIntent({
         paymentId: 'p1',
