@@ -192,6 +192,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
 
         // Check existing guest cookie for resumption
         const existingCookie = request.cookies[guestCookieName(isProd)];
+        let hadDifferentTableCookie = false;
         if (existingCookie !== undefined && existingCookie.length > 0) {
           try {
             const parsedGuest = await verifyGuestToken(existingCookie, deps.env.GUEST_SESSION_SECRET);
@@ -210,8 +211,11 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
                   sessionCode: active.code,
                   joinMode: SessionJoinModeSchema.parse(venue.session_join_mode ?? 'open'),
                   geofenceWarning,
+                  hadDifferentTableCookie: false,
                 };
               }
+            } else {
+              hadDifferentTableCookie = true;
             }
           } catch {
             // Expired/stale cookie falls through to normal join/create
@@ -297,6 +301,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
             sessionCode: newSessionCode,
             joinMode,
             geofenceWarning,
+            hadDifferentTableCookie,
           };
         }
 
@@ -327,6 +332,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
               sessionCode: existingSession.code,
               joinMode,
               geofenceWarning,
+              hadDifferentTableCookie,
             };
           }
         }
@@ -348,6 +354,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
             joinMode,
             joinRequestId: reqId,
             geofenceWarning,
+            hadDifferentTableCookie,
           };
         }
 
@@ -403,6 +410,9 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
       }
 
       if (resolved.outcome === 'requires_staff_code') {
+        if (resolved.hadDifferentTableCookie) {
+          reply.clearCookie(guestCookieName(isProd), { path: '/' });
+        }
         return reply.code(202).send({
           status: 'requires_staff_code',
           sessionId: resolved.sessionId,
@@ -415,6 +425,9 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
       }
 
       if (resolved.outcome === 'requires_host_approval') {
+        if (resolved.hadDifferentTableCookie) {
+          reply.clearCookie(guestCookieName(isProd), { path: '/' });
+        }
         return reply.code(202).send({
           status: 'requires_host_approval',
           sessionId: resolved.sessionId,
