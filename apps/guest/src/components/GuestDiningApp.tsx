@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   formatMinorCurrency,
+  getLocaleDirection,
   translate,
   uuidv7,
   type BillView,
@@ -646,7 +647,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
   const totalCartItems = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
 
   return (
-    <div style={{ paddingBottom: '92px' }}>
+    <div dir={getLocaleDirection(locale)} style={{ paddingBottom: '92px' }}>
       <main
         style={{
           maxWidth: '560px',

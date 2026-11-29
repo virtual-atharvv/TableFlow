@@ -1,4 +1,4 @@
-import { translate, type SupportedLocale } from '@tableflow/shared';
+import { getLocaleDirection, translate } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 
 export function GuestLandingView({
@@ -8,10 +8,11 @@ export function GuestLandingView({
 }: {
   readonly venueName?: string;
   readonly tableCode?: string;
-  readonly locale?: SupportedLocale;
+  readonly locale?: string;
 }) {
   return (
     <main
+      dir={getLocaleDirection(locale)}
       style={{
         maxWidth: '480px',
         margin: '0 auto',

@@ -199,6 +199,8 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       }
 
       if (url.endsWith('/v1/guest/cart/items') && method === 'PUT') {
+        const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { qty?: number }) : {};
+        const qty = body.qty ?? 1;
         cartVersion += 1;
         cartItems = [
           {
@@ -209,9 +211,9 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
             name: 'Smoked Paneer Tikka',
             variantId: null,
             variantName: null,
-            qty: 1,
+            qty,
             unitPriceMinor: 34500,
-            lineTotalMinor: 34500,
+            lineTotalMinor: 34500 * qty,
             taxRateBps: 500,
             taxInclusive: false,
             requiresAgeCheck: false,
@@ -224,6 +226,12 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
           JSON.stringify({ cartId, cartItemId: '019372a1-0000-7000-8000-000000000701', version: cartVersion }),
           { status: 200 },
         );
+      }
+
+      if (url.includes('/v1/guest/cart/items/') && method === 'DELETE') {
+        cartVersion += 1;
+        cartItems = [];
+        return new Response(JSON.stringify({ removed: true, version: cartVersion }), { status: 200 });
       }
 
       if (url.endsWith('/v1/guest/orders') && method === 'POST') {
@@ -483,15 +491,35 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     expect(screen.getByText('Smoked Paneer Tikka')).toBeTruthy();
     expect(screen.getByText('Galouti Kebab')).toBeTruthy();
 
-    // Filter to Vegetarian only
+    // Exercise search, dietary filter, and locale toggle
+    const searchInput = screen.getByPlaceholderText(/Search dishes/i);
+    fireEvent.change(searchInput, { target: { value: 'Paneer' } });
+    expect(screen.getByText('Smoked Paneer Tikka')).toBeTruthy();
+    expect(screen.queryByText('Galouti Kebab')).toBeNull();
+    fireEvent.change(searchInput, { target: { value: '' } });
+
     fireEvent.click(screen.getByRole('button', { name: 'Veg' }));
     expect(screen.queryByText('Galouti Kebab')).toBeNull();
     expect(screen.getByText('Smoked Paneer Tikka')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText('Galouti Kebab')).toBeTruthy();
 
-    // Select Paneer Tikka -> opens ItemDetailSheet -> add to cart
-    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle language' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Toggle language' }).textContent).toBe('EN');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle language' }));
+
+    // Select Paneer Tikka -> opens ItemDetailSheet -> adjust qty & notes -> add to cart
+    const selectBtns = screen.getAllByRole('button', { name: 'Select' });
+    fireEvent.click(selectBtns[0] as HTMLElement);
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease quantity' }));
+    fireEvent.change(screen.getByLabelText('Special instructions'), {
+      target: { value: 'Extra lemon' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Add to cart/i }));
 
@@ -499,10 +527,18 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       expect(screen.getByText('1 item')).toBeTruthy();
     });
 
-    // Open cart drawer -> place order -> cancel order before kitchen confirmation
+    // Open cart drawer -> adjust qty -> place order -> cancel order before kitchen confirmation
     fireEvent.click(screen.getByRole('button', { name: 'View Cart & Orders' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Place order/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Smoked Paneer Tikka quantity' }));
+    await waitFor(() => {
+      expect(screen.getByText('2 items')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Smoked Paneer Tikka quantity' }));
+    await waitFor(() => {
+      expect(screen.getByText('1 item')).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: /Place order/i }));
 
@@ -945,6 +981,15 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       expect(screen.getByText(/Bill & Split · Table 1/)).toBeTruthy();
     });
 
+    // Toggle split modes and tip presets before By Item claim
+    fireEvent.click(screen.getByRole('button', { name: 'Split Equally' }));
+    fireEvent.change(screen.getByLabelText('Split ways'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Amount' }));
+    fireEvent.change(screen.getByLabelText(/Amount \(INR\)/), { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: 'No Tip' }));
+    fireEvent.click(screen.getByRole('button', { name: '10%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pay All' }));
+
     // Claim item in By Item mode
     fireEvent.click(screen.getByRole('button', { name: 'By Item' }));
     fireEvent.click(screen.getByRole('button', { name: 'Claim' }));
@@ -989,6 +1034,7 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       expect(screen.getByText(/Thank you for rating 2\/5!/i)).toBeTruthy();
     });
     expect(screen.getByRole('link', { name: 'Share on Google' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Share on Google' }));
     expect(screen.getByText(/Can we make it right\?/i)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Private feedback message'), {
@@ -1007,6 +1053,7 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Show Password' }));
     expect(screen.getByText('SaffronTable2026!')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Password' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Rewards' }));
     await waitFor(() => {
@@ -1026,6 +1073,8 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'X' })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Host Cross-Table Match' }));
+    fireEvent.click(screen.getByRole('button', { name: /Close/i }));
 
     const axeResults = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },

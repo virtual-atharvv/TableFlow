@@ -82,13 +82,13 @@ export function listMessageKeys(): readonly string[] {
 }
 
 export function translate(
-  locale: SupportedLocale,
+  locale: string,
   key: string,
   params?: Record<string, string | number>,
 ): string {
-  const dict = MESSAGES[locale];
+  const dict = (MESSAGES as Record<string, Record<string, string> | undefined>)[locale];
   const fallback = MESSAGES.en;
-  let template = dict[key] ?? fallback[key] ?? key;
+  let template = dict?.[key] ?? fallback[key] ?? key;
 
   if (params !== undefined) {
     for (const [paramKey, paramValue] of Object.entries(params)) {
