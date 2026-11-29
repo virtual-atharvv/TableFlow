@@ -100,10 +100,11 @@ interface GuestDiningAppProps {
   readonly venueSlug: string;
   readonly tableCode: string;
   readonly qrSig: string;
+  readonly initialLocale?: string;
 }
 
-export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppProps) {
-  const [locale, setLocale] = useState<SupportedLocale>('en');
+export function GuestDiningApp({ venueSlug, tableCode, qrSig, initialLocale = 'en' }: GuestDiningAppProps) {
+  const [locale, setLocale] = useState<string>(initialLocale);
   const [venue, setVenue] = useState<PublicVenue | null>(null);
   const [menu, setMenu] = useState<PublicMenu | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
@@ -189,7 +190,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
   );
 
   const hydrateCatalog = useCallback(
-    async (slug: string, lang: SupportedLocale) => {
+    async (slug: string, lang: string) => {
       const cacheKey = `tf_menu_cache_${slug}_${lang}`;
       try {
         const [v, m] = await Promise.all([fetchPublicVenue(slug), fetchPublicMenu(slug, lang)]);
@@ -222,7 +223,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
       setLoading(true);
       setBootError(null);
       try {
-        await hydrateCatalog(venueSlug, 'en');
+        await hydrateCatalog(venueSlug, initialLocale);
 
         const existingToken = loadStoredGuestToken(venueSlug, tableCode);
         if (qrSig.length > 0) {
@@ -257,7 +258,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
     return () => {
       active = false;
     };
-  }, [hydrateCatalog, qrSig, refreshCartAndSession, tableCode, venueSlug]);
+  }, [hydrateCatalog, initialLocale, qrSig, refreshCartAndSession, tableCode, venueSlug]);
 
   // Reload localized menu cleanly on language switch
   const handleLocaleSwitch = async (nextLocale: SupportedLocale) => {
@@ -273,15 +274,26 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
     }
   };
 
+  const sessionId = sessionSnap?.session.id ?? null;
+  const venueId = venue?.id ?? null;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const venueSlugRef = useRef(venueSlug);
+  venueSlugRef.current = venueSlug;
+  const hydrateCatalogRef = useRef(hydrateCatalog);
+  hydrateCatalogRef.current = hydrateCatalog;
+  const refreshCartAndSessionRef = useRef(refreshCartAndSession);
+  refreshCartAndSessionRef.current = refreshCartAndSession;
+
   // Offline / online queue flush
   useEffect(() => {
     const handleOnline = () => {
       setIsOffline(false);
-      if (guestToken === null || sessionSnap === null) {
+      if (guestToken === null || sessionId === null) {
         return;
       }
       void (async () => {
-        const queued = await readOfflineCartQueue(sessionSnap.session.id);
+        const queued = await readOfflineCartQueue(sessionId);
         for (const q of queued) {
           await upsertGuestCartItem(
             guestToken,
@@ -296,8 +308,8 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
           );
         }
         if (queued.length > 0) {
-          await clearOfflineCartQueue(sessionSnap.session.id);
-          await refreshCartAndSession(guestToken);
+          await clearOfflineCartQueue(sessionId);
+          await refreshCartAndSessionRef.current(guestToken);
         }
       })();
     };
@@ -308,15 +320,15 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [guestToken, refreshCartAndSession, sessionSnap]);
+  }, [guestToken, sessionId]);
 
   // Socket.IO realtime subscription & /v1/sync reconnect recovery
   useEffect(() => {
-    if (guestToken === null || sessionSnap === null || venue === null) {
+    if (guestToken === null || sessionId === null || venueId === null) {
       return;
     }
-    const sessionRoom = `session:${sessionSnap.session.id}`;
-    const menuRoom = `venue:${venue.id}:menu`;
+    const sessionRoom = `session:${sessionId}`;
+    const menuRoom = `venue:${venueId}:menu`;
     const socket: Socket = io(getApiBaseUrl(), {
       auth: { guestToken },
       transports: ['websocket'],
@@ -336,7 +348,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             lastSeqRef.current[room] = maxSeq;
           }
         }
-        await refreshCartAndSession(guestToken);
+        await refreshCartAndSessionRef.current(guestToken);
       } catch {
         // silent resync fallback
       }
@@ -351,7 +363,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
     socket.on('event', (ev: EventEnvelope) => {
       lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
       if (ev.type === 'menu.availability_changed' || ev.type === 'menu.published') {
-        void hydrateCatalog(venueSlug, locale);
+        void hydrateCatalogRef.current(venueSlugRef.current, localeRef.current);
       }
       if (
         ev.type === 'cart.updated' ||
@@ -360,7 +372,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
         ev.type.startsWith('payment.') ||
         ev.type === 'session.closed'
       ) {
-        void refreshCartAndSession(guestToken);
+        void refreshCartAndSessionRef.current(guestToken);
       }
       if (ev.type === 'service_request.acknowledged') {
         setWaiterStatusMsg('Your server acknowledged your request and is on the way.');
@@ -373,7 +385,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
     return () => {
       socket.disconnect();
     };
-  }, [guestToken, hydrateCatalog, locale, refreshCartAndSession, sessionSnap, venue, venueSlug]);
+  }, [guestToken, sessionId, venueId]);
 
   const toggleAllergenExclusion = async (code: string) => {
     const next = excludedAllergens.includes(code)
@@ -396,16 +408,20 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
       return;
     }
     const idem = uuidv7();
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    try {
+      await upsertGuestCartItem(guestToken, selection, idem);
+      setIsOffline(false);
+      await refreshCartAndSession(guestToken);
+    } catch (err) {
+      if (err instanceof GuestApiError) {
+        throw err;
+      }
       await enqueueOfflineCartMutation(sessionSnap.session.id, {
         id: idem,
         ...selection,
       });
       setIsOffline(true);
-      return;
     }
-    await upsertGuestCartItem(guestToken, selection, idem);
-    await refreshCartAndSession(guestToken);
   };
 
   const handleUpdateCartQty = async (
@@ -526,6 +542,16 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
   const allCategories = useMemo(
     () => (menu?.menus ?? []).flatMap((m) => m.categories),
     [menu],
+  );
+
+  const allMenuItems = useMemo(
+    () => allCategories.flatMap((c) => c.items),
+    [allCategories],
+  );
+
+  const rejectedOrders = useMemo(
+    () => cart?.orders.filter((o) => o.status === 'rejected') ?? [],
+    [cart?.orders],
   );
 
   const filteredCategories = useMemo(() => {
@@ -714,6 +740,51 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
             </Button>
           </div>
         </header>
+
+        {waiterStatusMsg !== null && !waiterOpen ? (
+          <div
+            role="status"
+            style={{
+              marginTop: '10px',
+              padding: '10px',
+              borderRadius: '8px',
+              backgroundColor: '#dcfce7',
+              color: '#166534',
+              fontSize: '0.9rem',
+              fontWeight: 600,
+            }}
+          >
+            {waiterStatusMsg}
+          </div>
+        ) : null}
+
+        {rejectedOrders.length > 0 ? (
+          <div
+            role="alert"
+            style={{
+              marginTop: '10px',
+              padding: '10px',
+              borderRadius: '8px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: '0.9rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              Order {rejectedOrders[0]?.number} was rejected:{' '}
+              {rejectedOrders[0]?.rejectedReason ?? 'Unavailable'} — see suggested alternatives.
+            </span>
+            <Button variant="secondary" onClick={() => { setCartOpen(true); }}>
+              View Alternatives
+            </Button>
+          </div>
+        ) : null}
 
         {isOffline ? (
           <div
@@ -915,7 +986,8 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
       </main>
 
       {cart !== null ? (
-        <div
+        <footer
+          aria-label="Cart and billing bar"
           style={{
             position: 'fixed',
             bottom: 0,
@@ -971,13 +1043,13 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
               </Button>
             </div>
           </div>
-        </div>
+        </footer>
       ) : null}
 
       {receiptOpen && receiptStatus !== null && guestToken !== null ? (
         <ReceiptAndReviewSheet
           receiptStatus={receiptStatus}
-          locale={locale}
+          locale={locale === 'hi' ? 'hi' : 'en'}
           onClose={() => {
             setReceiptOpen(false);
           }}
@@ -1026,12 +1098,13 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
               setBill(res.bill);
               return res;
             } catch (err) {
-              if (
-                err instanceof GuestApiError &&
-                err.payload.status === 409 &&
-                err.payload.details?.bill !== undefined
-              ) {
-                setBill(err.payload.details.bill);
+              if (err instanceof GuestApiError) {
+                if (err.payload.status >= 400 && err.payload.status < 500) {
+                  pendingPayIdemRef.current = uuidv7();
+                }
+                if (err.payload.status === 409 && err.payload.details?.bill !== undefined) {
+                  setBill(err.payload.details.bill);
+                }
               }
               throw err;
             }
@@ -1048,7 +1121,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
           item={activeItem}
           modifierGroups={menu.modifierGroups}
           currency={venue?.currency ?? 'INR'}
-          locale={locale}
+          locale={locale === 'hi' ? 'hi' : 'en'}
           onClose={() => { setActiveItem(null); }}
           onAdd={handleAddToCart}
         />
@@ -1058,6 +1131,7 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
         <CartAndOrdersDrawer
           cart={cart}
           locale={locale}
+          allMenuItems={allMenuItems}
           submitError={submitError}
           onClose={() => { setCartOpen(false); }}
           onUpdateQty={handleUpdateCartQty}
@@ -1065,6 +1139,10 @@ export function GuestDiningApp({ venueSlug, tableCode, qrSig }: GuestDiningAppPr
           onSubmitOrder={handleSubmitOrder}
           onRemoveUnavailableAndRetry={handleRemoveUnavailableAndRetry}
           onCancelOrder={handleCancelOrder}
+          onSelectAlternative={(altItem) => {
+            setCartOpen(false);
+            setActiveItem(altItem);
+          }}
         />
       ) : null}
 

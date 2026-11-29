@@ -73,8 +73,8 @@ export class GuestApiError extends Error {
 }
 
 export function getApiBaseUrl(): string {
-  if (typeof process !== 'undefined' && process.env['NEXT_PUBLIC_API_URL'] !== undefined) {
-    return process.env['NEXT_PUBLIC_API_URL'].replace(/\/+$/, '');
+  if (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL !== undefined && process.env.NEXT_PUBLIC_API_URL.length > 0) {
+    return process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '');
   }
   return 'http://localhost:4000';
 }

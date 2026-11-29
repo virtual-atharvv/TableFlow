@@ -70,10 +70,24 @@ export function BillAndPaySheet({
     null,
   );
 
+  const syncedActivePayment = useMemo(() => {
+    if (activePayment === null) {
+      return null;
+    }
+    const matched = bill.payments.find((p) => p.id === activePayment.id);
+    return matched !== undefined
+      ? { ...activePayment, status: matched.status }
+      : activePayment;
+  }, [activePayment, bill.payments]);
+
+  const hasFailedPayment =
+    syncedActivePayment?.status === 'failed' ||
+    (bill.balanceMinor > 0 && bill.payments.some((p) => p.status === 'failed'));
+
   const myClaimedIds = useMemo(
     () =>
       bill.lines
-        .filter((l) => l.claimedByParticipantId === currentParticipantId)
+        .filter((l) => l.claimedByParticipantId === currentParticipantId && l.isPaid !== true)
         .map((l) => l.id),
     [bill.lines, currentParticipantId],
   );
@@ -237,9 +251,10 @@ export function BillAndPaySheet({
                         bill.currency,
                       )}
                       {claimedByMe ? ' · Claimed by you' : claimedByOther ? ' · Claimed by tablemate' : ''}
+                      {line.isPaid === true ? ' · Paid' : ''}
                     </div>
                   </div>
-                  {mode === 'by_item' && bill.balanceMinor > 0 ? (
+                  {mode === 'by_item' && bill.balanceMinor > 0 && line.isPaid !== true ? (
                     <Button
                       variant={claimedByMe ? 'primary' : 'secondary'}
                       disabled={claimedByOther}
@@ -382,6 +397,12 @@ export function BillAndPaySheet({
               </div>
             </div>
 
+            {hasFailedPayment ? (
+              <div role="alert" style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontWeight: 600 }}>
+                Payment failed — your claimed items are preserved. Choose another method and retry.
+              </div>
+            ) : null}
+
             {errMsg !== null ? (
               <div role="alert" style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#fee2e2', color: '#991b1b' }}>
                 {errMsg}
@@ -394,7 +415,7 @@ export function BillAndPaySheet({
                 : `Pay ${formatMinorCurrency(totalChargeMinor, bill.currency)}`}
             </Button>
 
-            {activePayment !== null ? (
+            {syncedActivePayment !== null && syncedActivePayment.status !== 'failed' ? (
               <div
                 role="status"
                 style={{
@@ -407,16 +428,16 @@ export function BillAndPaySheet({
                 }}
               >
                 <div>
-                  Payment <strong>{activePayment.status}</strong> ·{' '}
-                  {formatMinorCurrency(activePayment.amountMinor + activePayment.tipMinor, bill.currency)}
+                  Payment <strong>{syncedActivePayment.status}</strong> ·{' '}
+                  {formatMinorCurrency(syncedActivePayment.amountMinor + syncedActivePayment.tipMinor, bill.currency)}
                 </div>
-                {activePayment.status === 'pending' &&
-                activePayment.provider === 'mock' &&
-                activePayment.providerRef !== null ? (
+                {syncedActivePayment.status === 'pending' &&
+                syncedActivePayment.provider === 'mock' &&
+                syncedActivePayment.providerRef !== null ? (
                   <Button
                     variant="primary"
                     onClick={() => {
-                      const ref = activePayment.providerRef;
+                      const ref = syncedActivePayment.providerRef;
                       if (ref !== null) {
                         void onCompleteMockPayment(ref).then(() => {
                           setActivePayment(null);
@@ -426,7 +447,7 @@ export function BillAndPaySheet({
                   >
                     Confirm Mock {METHOD_LABELS[method]} Checkout ({uuidv7().slice(-4)})
                   </Button>
-                ) : activePayment.status === 'awaiting_cash' ? (
+                ) : syncedActivePayment.status === 'awaiting_cash' ? (
                   <p style={{ margin: 0, fontSize: '0.88rem' }}>
                     A waiter has been notified to collect your cash at the table.
                   </p>

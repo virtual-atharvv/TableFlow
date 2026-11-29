@@ -5,14 +5,15 @@ import {
   formatMinorCurrency,
   translate,
   type OrderSummary,
-  type SupportedLocale,
+  type PublicMenuItem,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import type { ApiErrorPayload, GuestCartState } from '../lib/guest-api';
 
 interface CartAndOrdersDrawerProps {
   readonly cart: GuestCartState;
-  readonly locale: SupportedLocale;
+  readonly locale: string;
+  readonly allMenuItems?: readonly PublicMenuItem[];
   readonly submitError: ApiErrorPayload | null;
   readonly onClose: () => void;
   readonly onUpdateQty: (cartItemId: string, itemId: string, variantId: string | null, modifierIds: readonly string[], qty: number, notes: string | null) => Promise<void>;
@@ -20,6 +21,7 @@ interface CartAndOrdersDrawerProps {
   readonly onSubmitOrder: (ageConfirmed: boolean) => Promise<void>;
   readonly onRemoveUnavailableAndRetry: (unavailableIds: readonly string[], ageConfirmed: boolean) => Promise<void>;
   readonly onCancelOrder: (orderId: string) => Promise<void>;
+  readonly onSelectAlternative?: (item: PublicMenuItem) => void;
 }
 
 const ORDER_STEPS = ['submitted', 'confirmed', 'in_progress', 'ready', 'completed'] as const;
@@ -27,6 +29,7 @@ const ORDER_STEPS = ['submitted', 'confirmed', 'in_progress', 'ready', 'complete
 export function CartAndOrdersDrawer({
   cart,
   locale,
+  allMenuItems = [],
   submitError,
   onClose,
   onUpdateQty,
@@ -34,6 +37,7 @@ export function CartAndOrdersDrawer({
   onSubmitOrder,
   onRemoveUnavailableAndRetry,
   onCancelOrder,
+  onSelectAlternative,
 }: CartAndOrdersDrawerProps) {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,9 +118,40 @@ export function CartAndOrdersDrawer({
         ) : null}
 
         {order.rejectedReason !== null ? (
-          <p style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#b91c1c' }}>
-            Reason: {order.rejectedReason}
-          </p>
+          <div style={{ marginTop: '6px' }}>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#b91c1c', fontWeight: 600 }}>
+              Reason: {order.rejectedReason}
+            </p>
+            {(() => {
+              const rejectedItemIds = new Set(order.items.map((it) => it.itemId));
+              const alternatives = allMenuItems
+                .filter((m) => m.isAvailable && !rejectedItemIds.has(m.id))
+                .slice(0, 3);
+              if (alternatives.length === 0) {
+                return null;
+              }
+              return (
+                <div
+                  role="region"
+                  aria-label={`Suggested alternatives for ${order.number}`}
+                  style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}
+                >
+                  <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Suggested alternatives:</span>
+                  {alternatives.map((alt) => (
+                    <Button
+                      key={alt.id}
+                      variant="secondary"
+                      onClick={() => {
+                        onSelectAlternative?.(alt);
+                      }}
+                    >
+                      Try {alt.name} · {formatMinorCurrency(alt.basePriceMinor, alt.currency)}
+                    </Button>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
         ) : null}
 
         <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', fontSize: '0.88rem' }}>

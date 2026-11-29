@@ -201,8 +201,8 @@ export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): v
     if (policy.kind === 'guest') {
       const cookieToken = request.cookies[guestCookieName(deps.isProd)];
       const rawGuestToken =
-        cookieToken !== undefined && cookieToken.length > 0 ? cookieToken : bearer;
-      if (rawGuestToken === null || rawGuestToken.length === 0) {
+        bearer !== null && bearer.length > 0 ? bearer : cookieToken;
+      if (rawGuestToken === undefined || rawGuestToken.length === 0) {
         throw new AppError({
           code: ErrorCode.AUTH_UNAUTHORIZED,
           httpStatus: 401,
@@ -241,16 +241,16 @@ export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): v
       const cookieToken = request.cookies[guestCookieName(deps.isProd)];
       if (deviceHeader !== undefined) {
         actor = await resolveDeviceActor(deps.pool, deviceHeader);
-      } else if (cookieToken !== undefined && cookieToken.length > 0) {
-        request.guest = await verifyGuestToken(cookieToken, deps.guestSessionSecret);
-        return;
-      } else if (bearer !== null) {
+      } else if (bearer !== null && bearer.length > 0) {
         try {
           actor = await verifyAccessToken(bearer, deps.jwtAccessSecret);
         } catch {
           request.guest = await verifyGuestToken(bearer, deps.guestSessionSecret);
           return;
         }
+      } else if (cookieToken !== undefined && cookieToken.length > 0) {
+        request.guest = await verifyGuestToken(cookieToken, deps.guestSessionSecret);
+        return;
       } else {
         throw new AppError({
           code: ErrorCode.AUTH_UNAUTHORIZED,

@@ -5,7 +5,7 @@ export default async function TablePage({
   searchParams,
 }: {
   readonly params: Promise<{ tableCode: string }>;
-  readonly searchParams: Promise<{ venue?: string; k?: string }>;
+  readonly searchParams: Promise<{ venue?: string; k?: string; lang?: string }>;
 }) {
   const { tableCode } = await params;
   const sp = await searchParams;
@@ -14,6 +14,7 @@ export default async function TablePage({
       venueSlug={sp.venue ?? 'spiceco'}
       tableCode={decodeURIComponent(tableCode)}
       qrSig={sp.k ?? ''}
+      initialLocale={sp.lang ?? 'en'}
     />
   );
 }

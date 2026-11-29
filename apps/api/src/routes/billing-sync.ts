@@ -301,6 +301,16 @@ export async function syncAndLoadBill(
     [billRow.id],
   );
 
+  const allocRes = await client.query<{ bill_line_id: string }>(
+    `SELECT pa.bill_line_id
+     FROM payment_allocations pa
+     JOIN payments p ON p.id = pa.payment_id
+     WHERE p.bill_id = $1
+       AND p.status IN ('initiated', 'pending', 'authorized', 'awaiting_cash', 'awaiting_transfer', 'captured', 'partially_refunded')`,
+    [billRow.id],
+  );
+  const lockedLineIds = new Set(allocRes.rows.map((r) => r.bill_line_id));
+
   const itemMetaByOrderItemId = new Map(itemsRes.rows.map((r) => [r.order_item_id, r]));
 
   const adjustmentsRes = await client.query<{
@@ -527,6 +537,7 @@ export async function syncAndLoadBill(
         taxInclusive: meta?.tax_inclusive ?? false,
         claimedByParticipantId: l.claimed_by_participant_id,
         claimExpiresAt: l.claim_expires_at?.toISOString() ?? null,
+        isPaid: lockedLineIds.has(l.id),
       };
     }),
     adjustments: adjustmentsRes.rows.map((a) => ({

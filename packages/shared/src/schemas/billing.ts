@@ -85,6 +85,7 @@ export const BillLineViewSchema = z.object({
   taxInclusive: z.boolean(),
   claimedByParticipantId: UuidSchema.nullable(),
   claimExpiresAt: z.string().datetime({ offset: true }).nullable(),
+  isPaid: z.boolean().optional(),
 });
 export type BillLineView = z.infer<typeof BillLineViewSchema>;
 

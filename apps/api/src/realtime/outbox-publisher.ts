@@ -14,7 +14,7 @@ export class OutboxPublisher {
     private readonly io: SocketIOServer,
     private readonly metrics: MetricsRegistry,
     private readonly logger: Logger,
-    private readonly pollIntervalMs = 250,
+    private readonly pollIntervalMs = 50,
   ) {}
 
   start(): void {
