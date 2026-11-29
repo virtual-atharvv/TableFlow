@@ -76,6 +76,8 @@ export function FloorEditor({
           return (
             <g
               key={tbl.id}
+              data-table-code={tbl.code}
+              data-pulse={tbl.status === 'needs_help' || (tbl.openRequestsCount ?? 0) > 0 ? 'true' : undefined}
               onClick={() => {
                 setSelectedId(tbl.id);
               }}
@@ -115,16 +117,30 @@ export function FloorEditor({
                 {tbl.code} ({tbl.seats})
               </text>
               {tbl.status === 'needs_help' || (tbl.openRequestsCount ?? 0) > 0 ? (
-                <text
-                  x={tbl.x + tbl.w / 2}
-                  y={tbl.y + tbl.h - 10}
-                  textAnchor="middle"
-                  fill="#991b1b"
-                  fontWeight="700"
-                  fontSize="12"
-                >
-                  {tbl.hasEscalatedRequest === true ? 'ESCALATED' : 'HELP'}
-                </text>
+                <>
+                  <rect
+                    x={tbl.x - 4}
+                    y={tbl.y - 4}
+                    width={tbl.w + 8}
+                    height={tbl.h + 8}
+                    rx={12}
+                    fill="none"
+                    stroke="#dc2626"
+                    strokeWidth={3}
+                  >
+                    <animate attributeName="opacity" values="1;0.25;1" dur="1.2s" repeatCount="indefinite" />
+                  </rect>
+                  <text
+                    x={tbl.x + tbl.w / 2}
+                    y={tbl.y + tbl.h - 10}
+                    textAnchor="middle"
+                    fill="#991b1b"
+                    fontWeight="700"
+                    fontSize="12"
+                  >
+                    {tbl.hasEscalatedRequest === true ? 'ESCALATED' : 'HELP'}
+                  </text>
+                </>
               ) : null}
             </g>
           );

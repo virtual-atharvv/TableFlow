@@ -10,7 +10,7 @@ if (rootEl !== null) {
   createRoot(rootEl).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <ConsoleShell />
+        <ConsoleShell live />
       </QueryClientProvider>
     </StrictMode>,
   );

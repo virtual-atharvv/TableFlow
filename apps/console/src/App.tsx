@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { io, type Socket } from 'socket.io-client';
 import {
   hasPermission,
   Permission,
@@ -6,6 +7,7 @@ import {
   type AdminReportResponse,
   type AdminSettingsView,
   type BillView,
+  type EventEnvelope,
   type KdsTicketView,
   type Role,
   type ServiceRequestView,
@@ -23,6 +25,36 @@ import { CashierView, type CashierBillSummary } from './components/CashierView.j
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
 import { KdsBoard, type KdsStationView } from './components/KdsBoard.js';
 import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
+import {
+  ackServiceRequest,
+  adjustBill,
+  captureCashPayment,
+  confirmOrder,
+  createAdminDeal,
+  createAdminItem,
+  fetchAdminData,
+  fetchBillDetail,
+  fetchCashierData,
+  fetchFloorData,
+  fetchKdsData,
+  fetchOrders,
+  getConsoleApiBaseUrl,
+  loadStoredConsoleAuth,
+  moveFloorTable,
+  refundPayment,
+  rejectOrder,
+  resolveServiceRequest,
+  rotateTableQr,
+  saveAdminSettings,
+  staffLogin,
+  staffLogout,
+  syncConsoleRoom,
+  toggleAdminItem86,
+  transitionKdsItem,
+  updateFloorTableStatus,
+  voidOrderItem,
+  type ConsoleAuthState,
+} from './lib/console-api.js';
 
 export interface ConsoleNavItem {
   readonly path: '/floor' | '/orders' | '/cashier' | '/kds' | '/admin';
@@ -42,9 +74,35 @@ export function getVisibleNavItems(role: Role): readonly ConsoleNavItem[] {
   return CONSOLE_NAV_ITEMS.filter((item) => hasPermission(role, item.requiredPermission));
 }
 
+function resolveInitialPath(fallback: ConsoleNavItem['path'], live: boolean): ConsoleNavItem['path'] {
+  if (!live || typeof window === 'undefined') {
+    return fallback;
+  }
+  const p = window.location.pathname;
+  const match = CONSOLE_NAV_ITEMS.find((item) => item.path === p);
+  return match?.path ?? fallback;
+}
+
+function computeRealtimeRooms(venueId: string, role: Role): readonly string[] {
+  const rooms: string[] = [];
+  if (hasPermission(role, Permission.ORDER_VIEW)) {
+    rooms.push(`venue:${venueId}:orders`, `venue:${venueId}:floor`);
+  } else if (hasPermission(role, Permission.TABLE_MANAGE)) {
+    rooms.push(`venue:${venueId}:floor`);
+  }
+  if (hasPermission(role, Permission.ITEM_BUMP) || hasPermission(role, Permission.ITEM_SERVE)) {
+    rooms.push(`venue:${venueId}:expo`);
+  }
+  if (hasPermission(role, Permission.MENU_EDIT) || hasPermission(role, Permission.ITEM_86)) {
+    rooms.push(`venue:${venueId}:menu`);
+  }
+  return rooms;
+}
+
 export function ConsoleShell({
-  role = 'owner',
+  role: propRole = 'owner',
   activePath: initialPath = '/orders',
+  live = false,
   initialItems = [],
   initialCategories = [],
   initialTables = [],
@@ -63,6 +121,7 @@ export function ConsoleShell({
 }: {
   readonly role?: Role;
   readonly activePath?: ConsoleNavItem['path'];
+  readonly live?: boolean;
   readonly initialItems?: readonly AdminCatalogItem[];
   readonly initialCategories?: readonly AdminCatalogCategory[];
   readonly initialTables?: readonly FloorTableView[];
@@ -79,20 +138,258 @@ export function ConsoleShell({
   readonly initialAuditLogs?: readonly AdminAuditEntryView[];
   readonly onNavigate?: (path: ConsoleNavItem['path']) => void;
 }) {
-  const navItems = getVisibleNavItems(role);
-  const [activePath, setActivePath] = useState<ConsoleNavItem['path']>(initialPath);
+  const [auth, setAuth] = useState<ConsoleAuthState | null>(() =>
+    live ? loadStoredConsoleAuth() : null,
+  );
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  const role: Role = live && auth !== null ? auth.actor.role : propRole;
+  const navItems = useMemo(() => getVisibleNavItems(role), [role]);
+
+  const [activePath, setActivePath] = useState<ConsoleNavItem['path']>(() =>
+    resolveInitialPath(initialPath, live),
+  );
+  const [venueId, setVenueId] = useState<string | null>(() => auth?.actor.venueId ?? null);
+  const [apiError, setApiError] = useState<string | null>(null);
+
   const [items, setItems] = useState<readonly AdminCatalogItem[]>(initialItems);
+  const [categories, setCategories] = useState<readonly AdminCatalogCategory[]>(initialCategories);
   const [tables, setTables] = useState<readonly FloorTableView[]>(initialTables);
   const [orders, setOrders] = useState<readonly StaffOrderView[]>(initialOrders);
   const [tickets, setTickets] = useState<readonly KdsTicketView[]>(initialTickets);
+  const [stations, setStations] = useState<readonly KdsStationView[]>(initialStations);
   const [requests, setRequests] = useState<readonly ServiceRequestView[]>(initialRequests);
   const [bills, setBills] = useState<readonly CashierBillSummary[]>(initialBills);
   const [selectedBill, setSelectedBill] = useState<BillView | null>(initialSelectedBill);
+  const [reviews, setReviews] = useState<readonly StaffReviewAlertView[]>(initialReviews);
+  const [deals, setDeals] = useState<readonly AdminDealView[]>(initialDeals);
+  const [settings, setSettings] = useState<AdminSettingsView | undefined>(initialSettings);
+  const [report, setReport] = useState<AdminReportResponse | undefined>(initialReport);
+  const [auditLogs, setAuditLogs] = useState<readonly AdminAuditEntryView[]>(initialAuditLogs);
+
+  const lastSeqRef = useRef<Record<string, number>>({});
+  const stationsLoadedRef = useRef(initialStations.length > 0);
+  const activePathRef = useRef<ConsoleNavItem['path']>(activePath);
+  activePathRef.current = activePath;
+
+  useEffect(() => {
+    if (!live || auth === null) {
+      return;
+    }
+    const allowed = navItems.some((i) => i.path === activePath);
+    if (!allowed && navItems[0] !== undefined) {
+      setActivePath(navItems[0].path);
+    }
+  }, [activePath, auth, live, navItems]);
+
+  const refreshLiveData = useCallback(
+    async (token: string, targetRole: Role, targetPath: ConsoleNavItem['path']) => {
+      try {
+        setApiError(null);
+        if (targetPath === '/floor' && hasPermission(targetRole, Permission.ORDER_VIEW)) {
+          const f = await fetchFloorData(token);
+          setVenueId(f.venueId);
+          setTables(f.tables);
+          setRequests(f.requests);
+          return;
+        }
+        if (targetPath === '/orders' && hasPermission(targetRole, Permission.ORDER_VIEW)) {
+          const o = await fetchOrders(token);
+          setOrders(o);
+          return;
+        }
+        if (targetPath === '/kds' && hasPermission(targetRole, Permission.ITEM_BUMP)) {
+          const k = await fetchKdsData(token, !stationsLoadedRef.current);
+          if (k.venueId !== undefined) {
+            setVenueId((prev) => prev ?? k.venueId ?? null);
+          }
+          if (k.stations !== undefined) {
+            stationsLoadedRef.current = true;
+            setStations(k.stations);
+          }
+          setTickets(k.tickets);
+          return;
+        }
+        if (targetPath === '/cashier' && hasPermission(targetRole, Permission.BILL_VIEW)) {
+          const c = await fetchCashierData(token);
+          setBills(c.bills);
+          setReviews(c.reviews);
+          setSelectedBill(c.selectedBill);
+          return;
+        }
+        if (targetPath === '/admin' && hasPermission(targetRole, Permission.MENU_EDIT)) {
+          const a = await fetchAdminData(token);
+          setVenueId((prev) => prev ?? a.venueId);
+          setCategories(a.categories);
+          setItems(a.items);
+          setDeals(a.deals);
+          setSettings(a.settings);
+          setReport(a.report);
+          setAuditLogs(a.auditLogs);
+        }
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'Unable to load console data');
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!live || auth === null) {
+      return;
+    }
+    void refreshLiveData(auth.accessToken, auth.actor.role, activePath);
+  }, [activePath, auth, live, refreshLiveData]);
+
+  useEffect(() => {
+    if (!live || auth === null || venueId === null) {
+      return;
+    }
+    const rooms = computeRealtimeRooms(venueId, auth.actor.role);
+    const socket: Socket = io(getConsoleApiBaseUrl(), {
+      auth: { token: auth.accessToken },
+      transports: ['websocket'],
+      autoConnect: true,
+    });
+
+    const catchUp = async () => {
+      for (const room of rooms) {
+        try {
+          const res = await syncConsoleRoom(
+            auth.accessToken,
+            room,
+            lastSeqRef.current[room] ?? 0,
+          );
+          const maxSeq = res.events.reduce((m, ev) => Math.max(m, ev.seq), 0);
+          if (maxSeq > 0) {
+            lastSeqRef.current[room] = maxSeq;
+          }
+        } catch {
+          // ignore per-room catch-up failure
+        }
+      }
+      await refreshLiveData(auth.accessToken, auth.actor.role, activePathRef.current);
+    };
+
+    socket.on('connect', () => {
+      for (const room of rooms) {
+        socket.emit('room:join', room);
+      }
+      void catchUp();
+    });
+
+    socket.on('event', (ev: EventEnvelope) => {
+      lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
+      void refreshLiveData(auth.accessToken, auth.actor.role, activePathRef.current);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [auth, live, refreshLiveData, venueId]);
 
   const selectPath = (path: ConsoleNavItem['path']) => {
     setActivePath(path);
+    if (live && typeof window !== 'undefined') {
+      window.history.pushState(null, '', path);
+    }
     onNavigate?.(path);
   };
+
+  const runLiveAction = async (fn: (token: string) => Promise<void>) => {
+    if (auth === null) {
+      return;
+    }
+    try {
+      setApiError(null);
+      await fn(auth.accessToken);
+      await refreshLiveData(auth.accessToken, auth.actor.role, activePath);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Operation failed');
+    }
+  };
+
+  const handleLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginBusy(true);
+    setLoginError(null);
+    try {
+      const loggedIn = await staffLogin(loginEmail.trim(), loginPassword);
+      setAuth(loggedIn);
+      setVenueId(loggedIn.actor.venueId);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Sign-in failed');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  if (live && auth === null) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: 'var(--tf-color-surface)',
+          color: 'var(--tf-color-text)',
+          fontFamily: 'system-ui, sans-serif',
+          display: 'grid',
+          placeItems: 'center',
+          padding: '24px',
+        }}
+      >
+        <main
+          style={{
+            width: '100%',
+            maxWidth: '400px',
+            padding: '24px',
+            borderRadius: '12px',
+            border: '1px solid var(--tf-color-border)',
+          }}
+        >
+          <h1 style={{ marginTop: 0 }}>Staff Sign In</h1>
+          <form onSubmit={(e) => { void handleLoginSubmit(e); }} style={{ display: 'grid', gap: '12px' }}>
+            <div>
+              <label htmlFor="console-login-email" style={{ display: 'block', marginBottom: '4px' }}>
+                Staff Email
+              </label>
+              <input
+                id="console-login-email"
+                type="email"
+                required
+                value={loginEmail}
+                onChange={(e) => { setLoginEmail(e.target.value); }}
+                style={{ width: '100%', padding: '10px', minHeight: '44px', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label htmlFor="console-login-password" style={{ display: 'block', marginBottom: '4px' }}>
+                Password
+              </label>
+              <input
+                id="console-login-password"
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => { setLoginPassword(e.target.value); }}
+                style={{ width: '100%', padding: '10px', minHeight: '44px', boxSizing: 'border-box' }}
+              />
+            </div>
+            {loginError !== null ? (
+              <div role="alert" style={{ color: '#991b1b', fontWeight: 600 }}>
+                {loginError}
+              </div>
+            ) : null}
+            <Button type="submit" variant="primary" loading={loginBusy}>
+              Sign In
+            </Button>
+          </form>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -108,12 +405,14 @@ export function ConsoleShell({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '12px',
+          flexWrap: 'wrap',
           padding: '12px 16px',
           borderBottom: '1px solid var(--tf-color-border)',
         }}
       >
         <strong>TableFlow Console</strong>
-        <nav aria-label="Console navigation" style={{ display: 'flex', gap: '8px' }}>
+        <nav aria-label="Console navigation" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           {navItems.map((item) => (
             <Button
               key={item.path}
@@ -125,30 +424,76 @@ export function ConsoleShell({
               {item.label}
             </Button>
           ))}
+          {live && auth !== null ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void staffLogout(auth.accessToken).then(() => {
+                  setAuth(null);
+                  setVenueId(null);
+                });
+              }}
+            >
+              Sign Out ({auth.actor.name})
+            </Button>
+          ) : null}
         </nav>
       </header>
       <main style={{ padding: '24px' }}>
+        {apiError !== null ? (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '14px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+            }}
+          >
+            {apiError}
+          </div>
+        ) : null}
         <h1>{navItems.find((i) => i.path === activePath)?.label ?? 'Console'}</h1>
         {activePath === '/floor' && hasPermission(role, Permission.TABLE_MANAGE) ? (
           <FloorEditor
             tables={tables}
             requests={requests}
             onMoveTable={(tableId, x, y) => {
+              if (live) {
+                return runLiveAction((t) => moveFloorTable(t, tableId, x, y));
+              }
               setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, x, y } : t)));
+              return undefined;
             }}
             onRotateQr={(tableId) => {
+              if (live) {
+                return runLiveAction(async (t) => {
+                  await rotateTableQr(t, tableId);
+                });
+              }
               setTables((prev) =>
                 prev.map((t) =>
                   t.id === tableId ? { ...t, qrKeyVersion: (t.qrKeyVersion ?? 1) + 1 } : t,
                 ),
               );
+              return undefined;
             }}
             onAckRequest={(reqId) => {
+              if (live) {
+                void runLiveAction((t) => ackServiceRequest(t, reqId));
+                return;
+              }
               setRequests((prev) =>
                 prev.map((r) => (r.id === reqId ? { ...r, status: 'acknowledged' } : r)),
               );
             }}
             onResolveRequest={(reqId) => {
+              if (live) {
+                void runLiveAction((t) => resolveServiceRequest(t, reqId));
+                return;
+              }
               const targetReq = requests.find((r) => r.id === reqId);
               setRequests((prev) => prev.filter((r) => r.id !== reqId));
               if (targetReq !== undefined) {
@@ -162,6 +507,10 @@ export function ConsoleShell({
               }
             }}
             onUpdateTableStatus={(tableId, status) => {
+              if (live) {
+                void runLiveAction((t) => updateFloorTableStatus(t, tableId, status));
+                return;
+              }
               setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, status } : t)));
             }}
           />
@@ -169,17 +518,26 @@ export function ConsoleShell({
           <AdminDashboard
             role={role}
             items={items}
-            categories={initialCategories}
-            initialDeals={initialDeals}
-            initialSettings={initialSettings}
-            initialReport={initialReport}
-            initialAuditLogs={initialAuditLogs}
+            categories={categories}
+            initialDeals={deals}
+            initialSettings={settings}
+            initialReport={report}
+            initialAuditLogs={auditLogs}
             onToggle86={(itemId, nextAvail) => {
+              if (live) {
+                return runLiveAction((t) => toggleAdminItem86(t, itemId, nextAvail));
+              }
               setItems((prev) =>
                 prev.map((it) => (it.id === itemId ? { ...it, is_available: nextAvail } : it)),
               );
+              return undefined;
             }}
             onCreateItem={(input) => {
+              if (live && venueId !== null) {
+                return runLiveAction(async (t) => {
+                  await createAdminItem(t, venueId, input);
+                });
+              }
               setItems((prev) => [
                 ...prev,
                 {
@@ -198,6 +556,24 @@ export function ConsoleShell({
                   allergens: [],
                 },
               ]);
+              return undefined;
+            }}
+            onCreateDeal={(deal) => {
+              if (live && auth !== null && venueId !== null) {
+                return createAdminDeal(auth.accessToken, venueId, deal).then(async (created) => {
+                  await refreshLiveData(auth.accessToken, auth.actor.role, activePath);
+                  return created;
+                });
+              }
+              return undefined;
+            }}
+            onSaveSettings={(nextSettings) => {
+              if (live) {
+                return runLiveAction(async (t) => {
+                  await saveAdminSettings(t, nextSettings);
+                });
+              }
+              return undefined;
             }}
           />
         ) : activePath === '/orders' && hasPermission(role, Permission.ORDER_VIEW) ? (
@@ -205,6 +581,10 @@ export function ConsoleShell({
             role={role}
             orders={orders}
             onConfirmOrder={(orderId) => {
+              if (live) {
+                void runLiveAction((t) => confirmOrder(t, orderId));
+                return;
+              }
               setOrders((prev) =>
                 prev.map((o) =>
                   o.id === orderId
@@ -220,6 +600,10 @@ export function ConsoleShell({
               );
             }}
             onRejectOrder={(orderId, reason) => {
+              if (live) {
+                void runLiveAction((t) => rejectOrder(t, orderId, reason));
+                return;
+              }
               setOrders((prev) =>
                 prev.map((o) =>
                   o.id === orderId ? { ...o, status: 'rejected', rejectedReason: reason } : o,
@@ -227,6 +611,10 @@ export function ConsoleShell({
               );
             }}
             onVoidItem={(orderItemId, reason) => {
+              if (live) {
+                void runLiveAction((t) => voidOrderItem(t, orderItemId, reason));
+                return;
+              }
               setOrders((prev) =>
                 prev.map((o) => ({
                   ...o,
@@ -241,8 +629,12 @@ export function ConsoleShell({
           <KdsBoard
             role={role}
             tickets={tickets}
-            stations={initialStations}
+            stations={stations}
             onStartPreparing={(orderItemId) => {
+              if (live) {
+                void runLiveAction((t) => transitionKdsItem(t, orderItemId, 'start-preparing'));
+                return;
+              }
               setTickets((prev) =>
                 prev.map((t) => ({
                   ...t,
@@ -253,6 +645,10 @@ export function ConsoleShell({
               );
             }}
             onBump={(orderItemId) => {
+              if (live) {
+                void runLiveAction((t) => transitionKdsItem(t, orderItemId, 'bump'));
+                return;
+              }
               setTickets((prev) =>
                 prev.map((t) => ({
                   ...t,
@@ -263,6 +659,10 @@ export function ConsoleShell({
               );
             }}
             onRecall={(orderItemId) => {
+              if (live) {
+                void runLiveAction((t) => transitionKdsItem(t, orderItemId, 'recall'));
+                return;
+              }
               setTickets((prev) =>
                 prev.map((t) => ({
                   ...t,
@@ -273,6 +673,10 @@ export function ConsoleShell({
               );
             }}
             onServe={(orderItemId) => {
+              if (live) {
+                void runLiveAction((t) => transitionKdsItem(t, orderItemId, 'serve'));
+                return;
+              }
               setTickets((prev) =>
                 prev.map((t) => ({
                   ...t,
@@ -282,14 +686,37 @@ export function ConsoleShell({
                 })),
               );
             }}
+            onMark86={(itemId) => {
+              if (live) {
+                void runLiveAction((t) => toggleAdminItem86(t, itemId, false));
+              }
+            }}
           />
         ) : activePath === '/cashier' && hasPermission(role, Permission.BILL_VIEW) ? (
           <CashierView
             role={role}
             bills={bills}
             selectedBill={selectedBill}
-            reviews={initialReviews}
+            reviews={reviews}
+            onSelectBill={(billId) => {
+              if (live && auth !== null) {
+                void fetchBillDetail(auth.accessToken, billId)
+                  .then((b) => {
+                    setSelectedBill(b);
+                  })
+                  .catch((err: unknown) => {
+                    setApiError(err instanceof Error ? err.message : 'Unable to load bill');
+                  });
+              }
+            }}
             onCaptureCash={(paymentId) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  const updated = await captureCashPayment(t, paymentId);
+                  setSelectedBill(updated);
+                });
+                return;
+              }
               setSelectedBill((prev) => {
                 if (prev === null) {
                   return null;
@@ -326,6 +753,13 @@ export function ConsoleShell({
               });
             }}
             onAdjustBill={(billId, kind, amountMinor, reason) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  const updated = await adjustBill(t, billId, kind, amountMinor, reason);
+                  setSelectedBill(updated);
+                });
+                return;
+              }
               setSelectedBill((prev) => {
                 if (prev === null || prev.id !== billId) {
                   return prev;
@@ -359,7 +793,14 @@ export function ConsoleShell({
                 return updated;
               });
             }}
-            onRefundPayment={(paymentId, amountMinor) => {
+            onRefundPayment={(paymentId, amountMinor, reason) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  const res = await refundPayment(t, paymentId, amountMinor, reason);
+                  setSelectedBill(res.bill);
+                });
+                return;
+              }
               setSelectedBill((prev) => {
                 if (prev === null) {
                   return null;
