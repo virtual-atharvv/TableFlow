@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createPgPool, createPrismaClient } from '../client.js';
 import { withSystemDb, withSystemPrisma, withTenantDb, withTenantPrisma } from '../context.js';
 import type pg from 'pg';
 import type { PrismaClient } from '@prisma/client';
@@ -100,5 +101,18 @@ describe('DB context validation', () => {
     expect(await withTenantPrisma(fakePrisma, validTenant, async () => 't-ok')).toBe('t-ok');
     expect(await withSystemPrisma(fakePrisma, async () => 's-ok')).toBe('s-ok');
     expect(rawCalls.length).toBe(3);
+  });
+
+  it('constructs pg pool and PrismaClient cleanly', async () => {
+    const pool = createPgPool('postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow', 5);
+    expect(pool.options.max).toBe(5);
+    await pool.end();
+
+    const p1 = createPrismaClient();
+    const p2 = createPrismaClient('postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow');
+    expect(p1).toBeDefined();
+    expect(p2).toBeDefined();
+    await p1.$disconnect();
+    await p2.$disconnect();
   });
 });

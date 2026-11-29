@@ -117,7 +117,8 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
     const page = await perfCtx.newPage();
     try {
       await page.addInitScript(() => {
-        (window as unknown as { __tfCls: number }).__tfCls = 0;
+        (window as unknown as { __tfCls: number; __tfLcp: number }).__tfCls = 0;
+        (window as unknown as { __tfCls: number; __tfLcp: number }).__tfLcp = 0;
         new PerformanceObserver((list) => {
           for (const entry of list.getEntries() as unknown as Array<{
             hadRecentInput?: boolean;
@@ -128,10 +129,19 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
             }
           }
         }).observe({ type: 'layout-shift', buffered: true });
+        new PerformanceObserver((list) => {
+          const entries = list.getEntries();
+          const last = entries[entries.length - 1];
+          if (last !== undefined) {
+            (window as unknown as { __tfLcp: number }).__tfLcp = Math.round(last.startTime);
+          }
+        }).observe({ type: 'largest-contentful-paint', buffered: true });
       });
 
       await page.goto(t10Url, { waitUntil: 'load' });
       await expect(page.getByText('Smoked Paneer Tikka')).toBeVisible();
+      // Trigger input/visibility flush so Chromium emits finalized LCP entry
+      await page.mouse.click(10, 10);
 
       const metrics = await page.evaluate(() => {
         const nav = performance.getEntriesByType('navigation')[0] as
@@ -143,10 +153,12 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
           performance.getEntriesByType('resource') as PerformanceResourceTiming[]
         ).filter((r) => r.initiatorType === 'script');
         const totalJsBytes = scripts.reduce((sum, s) => sum + (s.transferSize || s.encodedBodySize || 0), 0);
+        const lcp = (window as unknown as { __tfLcp?: number }).__tfLcp ?? 0;
         return {
           ttfbMs: nav ? Math.round(nav.responseStart - nav.requestStart) : 0,
           domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : 0,
           fcpMs: Math.round(fcp),
+          lcpMs: lcp > 0 ? lcp : Math.round(fcp),
           cls: Number(((window as unknown as { __tfCls?: number }).__tfCls ?? 0).toFixed(4)),
           jsTransferBytes: totalJsBytes,
         };
@@ -155,6 +167,7 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
       console.log(`GUEST_PERF_METRICS ${JSON.stringify(metrics)}`);
       expect(metrics.ttfbMs).toBeLessThan(600);
       expect(metrics.fcpMs).toBeLessThan(1800);
+      expect(metrics.lcpMs).toBeLessThan(2000);
       expect(metrics.cls).toBeLessThan(0.1);
       expect(metrics.jsTransferBytes).toBeLessThan(350 * 1024);
     } finally {

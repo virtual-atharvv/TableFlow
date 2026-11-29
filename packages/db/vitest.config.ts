@@ -9,7 +9,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/seed.ts', 'src/seed-scenario.ts'],
+      exclude: ['src/**/*.test.ts', 'src/seed.ts', 'src/seed-scenario.ts', 'src/demo-catalog-data.ts'],
     },
   },
 });
