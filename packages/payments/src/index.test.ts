@@ -303,4 +303,138 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       expect(rzp2.verifyWebhook({ rawBody: rb, signatureHeader: s2 }).status).toBe(expectedSt);
     }
   });
+
+  it('matches Stripe & Razorpay HTTP contract shapes (minor units, currency, idempotency, metadata) and remaining branches', async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      const capturedCalls: Array<{ url: string; init: RequestInit }> = [];
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        capturedCalls.push({ url, init: init ?? {} });
+        if (url.includes('/v1/payment_intents/')) {
+          return new Response(JSON.stringify({ status: 'processing' }), { status: 200 });
+        }
+        if (url.endsWith('/v1/payment_intents')) {
+          return new Response(JSON.stringify({ id: 'pi_contract_1' }), { status: 200 });
+        }
+        if (url.endsWith('/v1/refunds')) {
+          return new Response(JSON.stringify({ status: 'pending' }), { status: 200 });
+        }
+        if (url.includes('/v1/orders/')) {
+          return new Response(JSON.stringify({ status: 'created' }), { status: 200 });
+        }
+        if (url.endsWith('/v1/orders')) {
+          return new Response(JSON.stringify({ id: 'order_contract_1' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      // Stripe PaymentIntent contract:
+      // Docs: https://docs.stripe.com/api/payment_intents/create
+      // Docs: https://docs.stripe.com/api/idempotent_requests
+      const stripe = new StripePaymentProvider('sk_test_contract', 'whsec_test_contract', 300);
+      const sRes = await stripe.createIntent({
+        paymentId: 'pay_101',
+        billId: 'bill_202',
+        venueId: 'venue_303',
+        amountMinor: 12550,
+        tipMinor: 1000,
+        currency: 'USD',
+        method: 'card',
+        idempotencyKey: 'idem-stripe-contract-1',
+      });
+      expect(sRes.clientSecret).toBeUndefined();
+      const sCall = capturedCalls[0];
+      expect(sCall?.url).toBe('https://api.stripe.com/v1/payment_intents');
+      expect((sCall?.init.headers as Record<string, string>)['idempotency-key']).toBe('idem-stripe-contract-1');
+      expect((sCall?.init.headers as Record<string, string>).authorization).toBe('Bearer sk_test_contract');
+      const sForm = new URLSearchParams(typeof sCall?.init.body === 'string' ? sCall.init.body : '');
+      expect(sForm.get('amount')).toBe('13550'); // minor-unit total (12550 + 1000)
+      expect(sForm.get('currency')).toBe('usd'); // ISO lowercase per Stripe spec
+      expect(sForm.get('metadata[payment_id]')).toBe('pay_101');
+      expect(sForm.get('metadata[bill_id]')).toBe('bill_202');
+      expect(sForm.get('metadata[venue_id]')).toBe('venue_303');
+
+      expect((await stripe.fetchStatus('pi_contract_1')).status).toBe('pending');
+      const sRefund = await stripe.refund({ providerRef: 'pi_contract_1', amountMinor: 500, reason: 'partial' });
+      expect(sRefund.refundRef.startsWith('stripe_re_')).toBe(true);
+      expect(sRefund.status).toBe('pending');
+
+      // Razorpay Order contract:
+      // Docs: https://razorpay.com/docs/api/orders/create/
+      // Docs: https://razorpay.com/docs/webhooks/validate-test/
+      const rzp = new RazorpayPaymentProvider('rzp_key', 'rzp_sec', 'rzp_whsec_test');
+      await rzp.createIntent({
+        paymentId: 'pay_401',
+        billId: 'bill_502',
+        venueId: 'venue_603',
+        amountMinor: 50000,
+        tipMinor: 2500,
+        currency: 'inr',
+        method: 'upi',
+        idempotencyKey: 'idem-rzp-contract-1',
+      });
+      const rCall = capturedCalls.find((c) => c.url.endsWith('/v1/orders'));
+      const rBody = JSON.parse(typeof rCall?.init.body === 'string' ? rCall.init.body : '{}') as Record<string, unknown>;
+      expect(rBody.amount).toBe(52500); // paise (minor unit)
+      expect(rBody.currency).toBe('INR'); // ISO uppercase per Razorpay Orders API
+      expect(rBody.receipt).toBe('pay_401');
+      expect(rBody.notes).toEqual({
+        payment_id: 'pay_401',
+        bill_id: 'bill_502',
+        venue_id: 'venue_603',
+      });
+
+      expect((await rzp.fetchStatus('order_contract_1')).status).toBe('pending');
+      const rRefund = await rzp.refund({ providerRef: 'pay_rzp_1', amountMinor: 1000, reason: 'adj' });
+      expect(rRefund.refundRef.startsWith('rzp_re_')).toBe(true);
+
+      // HTTP failure fallback message branches (no error.message / no error.description)
+      globalThis.fetch = (async () => new Response(JSON.stringify({}), { status: 500 })) as typeof fetch;
+      await expect(
+        stripe.createIntent({
+          paymentId: 'p',
+          billId: 'b',
+          venueId: 'v',
+          amountMinor: 100,
+          tipMinor: 0,
+          currency: 'INR',
+          method: 'card',
+          idempotencyKey: 'k',
+        }),
+      ).rejects.toThrow(/Stripe PaymentIntent creation failed/);
+      await expect(
+        rzp.createIntent({
+          paymentId: 'p',
+          billId: 'b',
+          venueId: 'v',
+          amountMinor: 100,
+          tipMinor: 0,
+          currency: 'INR',
+          method: 'upi',
+          idempotencyKey: 'k',
+        }),
+      ).rejects.toThrow(/Razorpay order creation failed/);
+
+      // Buffer rawBody, malformed signature segments, and empty-length timingSafeEqual branch
+      const bufBody = Buffer.from(JSON.stringify({ type: 'payment_intent.succeeded', data: { object: {} } }), 'utf8');
+      const ts = 1_764_320_000;
+      const bufSig = createHmac('sha256', 'whsec_test_contract').update(`${ts}.${bufBody.toString('utf8')}`, 'utf8').digest('hex');
+      const verifiedStripeBuf = stripe.verifyWebhook({
+        rawBody: bufBody,
+        signatureHeader: `badpart,t=${ts},v1=${bufSig}`,
+        nowEpochSeconds: ts,
+      });
+      expect(verifiedStripeBuf.providerRef).toBe('');
+      expect(() => stripe.verifyWebhook({ rawBody: bufBody, signatureHeader: 't=1,v1=', nowEpochSeconds: 1 })).toThrow(
+        /Invalid Stripe/,
+      );
+
+      const rzpBuf = Buffer.from(JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_only' } } } }), 'utf8');
+      const rzpSig = createHmac('sha256', 'rzp_whsec_test').update(rzpBuf.toString('utf8'), 'utf8').digest('hex');
+      expect(rzp.verifyWebhook({ rawBody: rzpBuf, signatureHeader: rzpSig }).providerRef).toBe('pay_only');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

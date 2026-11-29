@@ -15,7 +15,7 @@ export default defineConfig({
       exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx', 'src/vite-env.d.ts'],
       thresholds: {
         lines: 70,
-        branches: 70,
+        branches: 75,
         functions: 70,
         statements: 70,
       },

@@ -651,7 +651,7 @@ describe('Phase P9 Wi-Fi Gating, Loyalty Ledger/Redeem & Cross-Table Realtime Ga
             payload: { move: { optionIndex: 0 } },
           })
         ).statusCode,
-      ).toBe(400);
+      ).toBe(403);
       expect(
         (
           await app.fastify.inject({
@@ -660,7 +660,7 @@ describe('Phase P9 Wi-Fi Gating, Loyalty Ledger/Redeem & Cross-Table Realtime Ga
             headers: { authorization: `Bearer ${gA.guestToken}` },
           })
         ).statusCode,
-      ).toBe(200);
+      ).toBe(403);
       const tableModeRes = await app.fastify.inject({
         method: 'POST',
         url: '/v1/guest/games/rooms',

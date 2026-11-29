@@ -21,10 +21,10 @@ export default defineConfig({
         'src/app/tv/**',
       ],
       thresholds: {
-        lines: 70,
-        branches: 70,
+        lines: 80,
+        branches: 80,
         functions: 70,
-        statements: 70,
+        statements: 80,
       },
     },
   },

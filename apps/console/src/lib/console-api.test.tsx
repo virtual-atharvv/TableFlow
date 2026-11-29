@@ -308,5 +308,119 @@ describe('console-api client & ConsoleShell live mode', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Sign Out \(Riya\)/i })).toBeTruthy();
     });
+
+    // Sign out cleanly transitions back to login screen
+    fireEvent.click(screen.getByRole('button', { name: /Sign Out \(Riya\)/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Staff Sign In' })).toBeTruthy();
+    });
+  });
+
+  it('handles non-JSON errors, login failure feedback, and live WebSocket event handlers in ConsoleShell', async () => {
+    const handlers: Record<string, (arg?: unknown) => void> = {};
+    const emitMock = vi.fn();
+    const { io } = await import('socket.io-client');
+    vi.mocked(io).mockImplementation(
+      () =>
+        ({
+          on: (ev: string, fn: (arg?: unknown) => void) => {
+            handlers[ev] = fn;
+          },
+          emit: emitMock,
+          disconnect: vi.fn(),
+        }) as unknown as ReturnType<typeof io>,
+    );
+
+    const authSample: ConsoleAuthState = {
+      accessToken: 'tok-mgr',
+      expiresInSeconds: 900,
+      actor: {
+        kind: 'staff',
+        userId: '11111111-1111-7111-8111-111111111111',
+        tenantId: '22222222-2222-7222-8222-222222222222',
+        venueId: '33333333-3333-7333-8333-333333333333',
+        role: 'owner',
+        email: 'owner@spiceco.local',
+        name: 'Aarav',
+        permissions: [
+          'order:view',
+          'order:confirm',
+          'table:manage',
+          'bill:view',
+          'menu:edit',
+          'item:bump',
+        ],
+      },
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/auth/login')) {
+        return new Response(JSON.stringify(authSample), { status: 200 });
+      }
+      if (url.endsWith('/v1/floor/live')) {
+        return new Response(JSON.stringify({ venueId: authSample.actor.venueId, tables: [], requests: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/orders')) {
+        return new Response(JSON.stringify({ orders: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/kds/tickets')) {
+        return new Response(JSON.stringify({ tickets: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/admin/stations')) {
+        return new Response(JSON.stringify({ stations: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/bills')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/reviews')) {
+        return new Response(JSON.stringify({ reviews: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/admin/menus')) {
+        return new Response(JSON.stringify({ venueId: authSample.actor.venueId, categories: [], items: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/admin/deals')) return new Response(JSON.stringify({ deals: [] }), { status: 200 });
+      if (url.endsWith('/v1/admin/settings')) {
+        return new Response(JSON.stringify({ venueId: authSample.actor.venueId, name: 'Spice', tipPresetsBps: [500], paymentMethodsEnabled: ['card'] }), { status: 200 });
+      }
+      if (url.endsWith('/v1/admin/reports')) {
+        return new Response(JSON.stringify({ totalRevenueMinor: 0, totalOrders: 0, tipTotalMinor: 0, avgOrderMinor: 0, topItems: [] }), { status: 200 });
+      }
+      if (url.includes('/v1/admin/audit')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url.includes('/v1/sync')) return new Response(JSON.stringify({ events: [{ seq: 5 }] }), { status: 200 });
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    // Non-JSON 502 error branch in consoleFetch
+    fetchMock.mockResolvedValueOnce(new Response('bad-gateway', { status: 502 }));
+    await expect(staffLogin('bad@example.com', 'wrong')).rejects.toThrow(/Request failed \(502\)/);
+
+    render(<ConsoleShell live />);
+    fireEvent.change(screen.getByLabelText('Staff Email'), { target: { value: 'owner@spiceco.local' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'TableFlowDevPass123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => {
+      expect(handlers['connect']).toBeDefined();
+    });
+
+    handlers['connect']?.();
+    expect(emitMock).toHaveBeenCalled();
+
+    // Exercise navigation tabs and live event refresh branches
+    handlers['event']?.({ type: 'service_request.created', room: `venue:${authSample.actor.venueId}:floor`, seq: 6 });
+    fireEvent.click(screen.getByRole('button', { name: /^Orders$/ }));
+    handlers['event']?.({ type: 'order.submitted', room: `venue:${authSample.actor.venueId}:orders`, seq: 7 });
+    fireEvent.click(screen.getByRole('button', { name: /^KDS$/ }));
+    handlers['event']?.({ type: 'kds.ticket.created', room: `venue:${authSample.actor.venueId}:expo`, seq: 8 });
+    fireEvent.click(screen.getByRole('button', { name: /^Cashier$/ }));
+    handlers['event']?.({ type: 'bill.updated', room: `venue:${authSample.actor.venueId}:orders`, seq: 9 });
+    fireEvent.click(screen.getByRole('button', { name: /^Admin$/ }));
+    handlers['event']?.({ type: 'menu.availability_changed', room: `venue:${authSample.actor.venueId}:menu`, seq: 10 });
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
   });
 });

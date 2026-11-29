@@ -108,6 +108,16 @@ describe('Phase P2 Floor, QR Signing, Join Modes & 20-Scan Concurrency (real Pos
       },
     });
     expect(tampered.statusCode).toBe(403);
+    const tamperAuditCount = await withSystemDb(adminPool, async (client) => {
+      const r = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM audit_logs
+         WHERE action = 'qr.tamper_detected' AND entity_id = $1`,
+        [t01.id],
+      );
+      return r.rows[0]?.cnt ?? 0;
+    });
+    expect(tamperAuditCount).toBeGreaterThanOrEqual(1);
 
     // Rotate QR key -> old signature stops working, new signature works
     const oldUrl = new URL(t01.qrUrl);

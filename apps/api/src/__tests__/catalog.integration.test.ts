@@ -8,15 +8,19 @@ import {
   type PublicMenuResponse,
   type PublicVenueResponse,
 } from '@tableflow/shared';
-import { createPgPool } from '@tableflow/db';
+import { createPgPool, withSystemDb } from '@tableflow/db';
 import { buildApp, type BuiltApp } from '../app.js';
+import { invalidatePublicVenueCache } from '../lib/public-cache.js';
 import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
 
 const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
+const adminDbUrl =
+  process.env.DIRECT_DATABASE_URL ?? 'postgresql://tableflow:tableflow@localhost:5432/tableflow';
 
 describe('Phase P1 Catalog, Public Menu ETag, Size Budget, and 86 Outbox (real Postgres)', () => {
   const pool = createPgPool(runtimeDbUrl);
+  const adminPool = createPgPool(adminDbUrl);
   let built: BuiltApp | undefined;
   let baseUrl = '';
 
@@ -48,6 +52,7 @@ describe('Phase P1 Catalog, Public Menu ETag, Size Budget, and 86 Outbox (real P
     if (built !== undefined) {
       await built.close();
     }
+    await adminPool.end();
     await pool.end();
   });
 
@@ -353,5 +358,79 @@ describe('Phase P1 Catalog, Public Menu ETag, Size Budget, and 86 Outbox (real P
         })
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('keeps a 150-item venue menu payload <= 120 KB gzipped (images excluded)', async () => {
+    const app = getApp();
+    const loginRes = await app.fastify.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { email: 'manager@spiceco.local', password: 'TableFlowDevPass123!' },
+    });
+    const managerToken = loginRes.json<AuthTokenResponse>().accessToken;
+    const catRes = await app.fastify.inject({
+      method: 'GET',
+      url: '/v1/admin/menus',
+      headers: { authorization: `Bearer ${managerToken}` },
+    });
+    const catalog = catRes.json<{
+      venueId: string;
+      menus: Array<{ id: string; active: boolean }>;
+      categories: Array<{ id: string; menu_id: string }>;
+      items: Array<{ id: string }>;
+    }>();
+    const activeMenuIds = new Set(catalog.menus.filter((m) => m.active).map((m) => m.id));
+    const firstCategoryId =
+      catalog.categories.find((c) => activeMenuIds.has(c.menu_id))?.id ?? '';
+    expect(firstCategoryId).not.toBe('');
+    const tempIds: string[] = [];
+
+    try {
+      const needed = Math.max(0, 150 - catalog.items.length);
+      for (let i = 0; i < needed; i += 1) {
+        const res = await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/admin/items',
+          headers: { authorization: `Bearer ${managerToken}` },
+          payload: {
+            venueId: catalog.venueId,
+            categoryId: firstCategoryId,
+            basePriceMinor: 19900 + i * 100,
+            isVegetarian: i % 2 === 0,
+            translations: [
+              {
+                locale: 'en',
+                name: `Synthetic Audit Dish ${i + 1}`,
+                description: `Chef specialty tasting plate #${i + 1} with roasted spices and herbs.`,
+              },
+            ],
+          },
+        });
+        expect(res.statusCode).toBe(201);
+        tempIds.push(res.json<{ id: string }>().id);
+      }
+
+      const menuRes = await app.fastify.inject({
+        method: 'GET',
+        url: '/v1/public/venues/spiceco/menu?at=2026-11-30T11:30:00.000Z',
+      });
+      expect(menuRes.statusCode).toBe(200);
+      const gzBytes = gzipSync(Buffer.from(menuRes.body, 'utf8')).byteLength;
+      const body = menuRes.json<PublicMenuResponse>();
+      const totalItems = body.menus.reduce(
+        (sum, m) => sum + m.categories.reduce((cSum, c) => cSum + c.items.length, 0),
+        0,
+      );
+      console.log(`MENU_150_ITEM_GZ_BYTES=${gzBytes}`);
+      expect(totalItems).toBe(150);
+      expect(gzBytes).toBeLessThanOrEqual(120 * 1024);
+    } finally {
+      if (tempIds.length > 0) {
+        await withSystemDb(adminPool, async (c) => {
+          await c.query(`DELETE FROM menu_items WHERE id = ANY($1::uuid[])`, [tempIds]);
+        });
+        await invalidatePublicVenueCache(app.redis, adminPool, catalog.venueId);
+      }
+    }
   });
 });

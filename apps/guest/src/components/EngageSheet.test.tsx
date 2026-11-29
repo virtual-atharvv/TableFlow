@@ -1,0 +1,287 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  GameRoomView,
+  GuestLoyaltySummary,
+  GuestRedeemResult,
+  GuestWifiView,
+  LeaderboardEntry,
+} from '@tableflow/shared';
+import { EngageSheet } from './EngageSheet.js';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('EngageSheet Wi-Fi, Loyalty & Games tabs', () => {
+  const lockedWifi: GuestWifiView = {
+    configured: true,
+    unlocked: false,
+    gateMode: 'after_first_order',
+    ssid: 'SpiceCo-Guest',
+    security: 'WPA2',
+    hidden: false,
+    password: null,
+    qrPayload: null,
+    unlockReason: 'Place an order first',
+  };
+
+  const unlockedWifi: GuestWifiView = {
+    configured: true,
+    unlocked: true,
+    gateMode: 'always',
+    ssid: 'SpiceCo-Guest',
+    security: 'WPA2',
+    hidden: false,
+    password: 'chai-password-42',
+    qrPayload: 'WIFI:T:WPA;S:SpiceCo-Guest;P:chai-password-42;;',
+    unlockReason: null,
+  };
+
+  const loyaltyUnlinked: GuestLoyaltySummary = {
+    linked: false,
+    pointsBalance: 150,
+    lifetimePoints: 150,
+    tier: 'silver',
+    rewards: [
+      { id: 'rw-1', name: 'Free Masala Chai', pointsCost: 100, type: 'free_item', value: 1, stock: null, active: true },
+    ],
+    redemptions: [],
+    ledger: [],
+  };
+
+  const loyaltyLinked: GuestLoyaltySummary = {
+    linked: true,
+    pointsBalance: 250,
+    lifetimePoints: 250,
+    tier: 'gold',
+    rewards: [
+      { id: 'rw-1', name: 'Free Masala Chai', pointsCost: 100, type: 'free_item', value: 1, stock: null, active: true },
+    ],
+    redemptions: [],
+    ledger: [],
+  };
+
+  const tttRoom: GameRoomView = {
+    id: 'room-ttt',
+    venueId: 'v-1',
+    seed: 1,
+    gameType: 'tictactoe',
+    mode: 'solo',
+    status: 'active',
+    pointsAwarded: 25,
+    state: { board: ['X', null, null, null, null, null, null, null, null] },
+    players: [],
+  };
+
+  const triviaRoom: GameRoomView = {
+    id: 'room-triv',
+    venueId: 'v-1',
+    seed: 2,
+    gameType: 'trivia',
+    mode: 'solo',
+    status: 'active',
+    state: {
+      currentRound: 0,
+      questions: [{ prompt: 'Capital spice of Malabar?', options: ['Black Pepper', 'Saffron'] }],
+    },
+    players: [],
+  };
+
+  const lobbyRoom: GameRoomView = {
+    id: 'room-lobby',
+    venueId: 'v-1',
+    seed: 3,
+    gameType: 'connect4',
+    mode: 'cross_table',
+    status: 'lobby',
+    state: {},
+    players: [],
+  };
+
+  const leaderboard: LeaderboardEntry[] = [
+    { id: 'lb-1', participantLabel: 'Diya', gameType: 'tictactoe', score: 120, period: 'daily' },
+  ];
+
+  it('covers loading, locked refresh, unlocked password reveal/copy, rewards opt-in & redeem errors, and close', async () => {
+    const onClose = vi.fn();
+    const onRefreshWifi = vi.fn(async () => undefined);
+    const onOptInLoyalty = vi
+      .fn(async () => undefined)
+      .mockRejectedValueOnce(new Error('Invalid email'));
+    const onRedeemReward = vi
+      .fn<() => Promise<GuestRedeemResult>>()
+      .mockRejectedValueOnce(new Error('Already claimed'))
+      .mockResolvedValueOnce({
+        redemptionId: 'red-1',
+        code: 'CHAI-100',
+        rewardName: 'Free Masala Chai',
+        pointsSpent: 100,
+        pointsBalance: 150,
+        appliedBillId: null,
+        discountAppliedMinor: 0,
+      });
+
+    const { rerender } = render(
+      <EngageSheet
+        wifi={null}
+        loyalty={null}
+        rooms={[]}
+        activeRoom={null}
+        leaderboard={[]}
+        onClose={onClose}
+        onRefreshWifi={onRefreshWifi}
+        onOptInLoyalty={onOptInLoyalty}
+        onRedeemReward={onRedeemReward}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Loading Wi-Fi status/i)).toBeTruthy();
+
+    rerender(
+      <EngageSheet
+        wifi={lockedWifi}
+        loyalty={loyaltyUnlinked}
+        rooms={[lobbyRoom]}
+        activeRoom={tttRoom}
+        leaderboard={leaderboard}
+        onClose={onClose}
+        onRefreshWifi={onRefreshWifi}
+        onOptInLoyalty={onOptInLoyalty}
+        onRedeemReward={onRedeemReward}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check Unlock Status' }));
+    expect(onRefreshWifi).toHaveBeenCalled();
+
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    rerender(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyUnlinked}
+        rooms={[lobbyRoom]}
+        activeRoom={tttRoom}
+        leaderboard={leaderboard}
+        onClose={onClose}
+        onRefreshWifi={onRefreshWifi}
+        onOptInLoyalty={onOptInLoyalty}
+        onRedeemReward={onRedeemReward}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Password' }));
+    expect(screen.getByText('chai-password-42')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Password' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
+    });
+
+    // Rewards tab: unlinked opt-in fail -> retry ok
+    fireEvent.click(screen.getByRole('button', { name: 'Rewards' }));
+    fireEvent.change(screen.getByLabelText('Email for rewards'), { target: { value: 'diya@spice.co' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save +100 Bonus' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Invalid email');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save +100 Bonus' }));
+
+    // Linked rewards: redeem failure then redeem success
+    rerender(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[lobbyRoom]}
+        activeRoom={tttRoom}
+        leaderboard={leaderboard}
+        onClose={onClose}
+        onRefreshWifi={onRefreshWifi}
+        onOptInLoyalty={onOptInLoyalty}
+        onRedeemReward={onRedeemReward}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Already claimed');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('CHAI-100');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close engage' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('covers Games tab: start solo/cross-table, TicTacToe move, Trivia move, lobbies & leaderboard', async () => {
+    const onStartGame = vi.fn(async () => undefined);
+    const onJoinGame = vi.fn(async () => undefined);
+    const onMakeMove = vi.fn(async () => undefined);
+
+    const { rerender } = render(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[lobbyRoom]}
+        activeRoom={tttRoom}
+        leaderboard={leaderboard}
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={onStartGame}
+        onJoinGame={onJoinGame}
+        onMakeMove={onMakeMove}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Games' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tic-Tac-Toe (Solo)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Host Cross-Table Match' }));
+    expect(onStartGame).toHaveBeenCalledWith('tictactoe', 'solo');
+    expect(onStartGame).toHaveBeenCalledWith('tictactoe', 'cross_table');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play 2' }));
+    expect(onMakeMove).toHaveBeenCalledWith('room-ttt', { cell: 1 });
+
+    fireEvent.click(screen.getByRole('button', { name: /Join connect4/i }));
+    expect(onJoinGame).toHaveBeenCalledWith('room-lobby');
+    expect(screen.getByText(/Diya · tictactoe · 120 pts/i)).toBeTruthy();
+
+    rerender(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[]}
+        activeRoom={triviaRoom}
+        leaderboard={[]}
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={onStartGame}
+        onJoinGame={onJoinGame}
+        onMakeMove={onMakeMove}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Black Pepper' }));
+    expect(onMakeMove).toHaveBeenCalledWith('room-triv', { optionIndex: 0 });
+  });
+});

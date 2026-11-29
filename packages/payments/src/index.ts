@@ -185,9 +185,9 @@ export class StripePaymentProvider implements PaymentProvider {
     const body = new URLSearchParams({
       amount: String(totalMinor),
       currency: input.currency.toLowerCase(),
-      'metadata[paymentId]': input.paymentId,
-      'metadata[billId]': input.billId,
-      'metadata[venueId]': input.venueId,
+      'metadata[payment_id]': input.paymentId,
+      'metadata[bill_id]': input.billId,
+      'metadata[venue_id]': input.venueId,
     });
     const res = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
@@ -350,6 +350,11 @@ export class RazorpayPaymentProvider implements PaymentProvider {
         amount: input.amountMinor + input.tipMinor,
         currency: input.currency.toUpperCase(),
         receipt: input.paymentId,
+        notes: {
+          payment_id: input.paymentId,
+          bill_id: input.billId,
+          venue_id: input.venueId,
+        },
       }),
     });
     const json = (await res.json()) as { id?: string; error?: { description?: string } };

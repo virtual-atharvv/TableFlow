@@ -475,4 +475,112 @@ describe('Phase P6 Service Requests, Coalescing, SLA Escalation & Live Floor Map
       });
     }
   });
+
+  it('delivers call-waiter service_request.created events to staff floor map in < 1 s p95 across 20 samples', async () => {
+    const app = getApp();
+    const floors = (
+      await app.fastify.inject({
+        method: 'GET',
+        url: '/v1/admin/floors',
+        headers: { authorization: `Bearer ${managerToken}` },
+      })
+    ).json<{ venueId: string; floors: Array<{ id: string }> }>();
+    const venueId = floors.venueId;
+    const floorId = floors.floors[0]?.id ?? '';
+    const code = `WL${uuidv7().slice(-3).toUpperCase()}`;
+    const tableId = (
+      await app.fastify.inject({
+        method: 'POST',
+        url: '/v1/admin/tables',
+        headers: { authorization: `Bearer ${managerToken}` },
+        payload: { venueId, floorId, code, label: `Latency ${code}` },
+      })
+    ).json<{ id: string }>().id;
+    const sig = new URL(
+      (
+        await app.fastify.inject({
+          method: 'POST',
+          url: `/v1/admin/tables/${tableId}/qr/rotate`,
+          headers: { authorization: `Bearer ${managerToken}` },
+        })
+      ).json<{ qrUrl: string }>().qrUrl,
+    ).searchParams.get('k') ?? '';
+    const g = (
+      await app.fastify.inject({
+        method: 'POST',
+        url: '/v1/guest/sessions/resolve',
+        remoteAddress: '10.6.0.9',
+        payload: { venueSlug: 'spiceco', tableCode: code, k: sig, displayName: 'LatencyGuest' },
+      })
+    ).json<{ sessionId: string; guestToken: string }>();
+
+    const floorSocket = ioClient(baseUrl, {
+      auth: { token: waiterToken },
+      transports: ['websocket'],
+      forceNew: true,
+    });
+    const latenciesMs: number[] = [];
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        floorSocket.on('connect', () => {
+          floorSocket.emit(
+            'room:join',
+            `venue:${venueId}:floor`,
+            (ack: { ok: boolean; error?: string }) => {
+              if (ack.ok) resolve();
+              else reject(new Error(ack.error ?? 'floor join failed'));
+            },
+          );
+        });
+        floorSocket.on('connect_error', reject);
+      });
+
+      const types = ['water', 'cutlery', 'napkins', 'bill_help', 'allergen_help', 'manager', 'call_waiter'] as const;
+      for (let i = 0; i < 20; i += 1) {
+        const reqType = types[i % types.length] ?? 'water';
+        let srId = '';
+        const t0 = performance.now();
+        const recvPromise = new Promise<number>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`Timeout waiting for floor WS pulse #${i}`)), 3000);
+          const handler = (ev: EventEnvelope) => {
+            if (ev.type === 'service_request.created') {
+              const elapsed = performance.now() - t0;
+              clearTimeout(timer);
+              floorSocket.off('event', handler);
+              resolve(elapsed);
+            }
+          };
+          floorSocket.on('event', handler);
+        });
+
+        const reqRes = await app.fastify.inject({
+          method: 'POST',
+          url: '/v1/guest/service-requests',
+          headers: { authorization: `Bearer ${g.guestToken}` },
+          payload: { type: reqType, note: `Pulse test ${i}` },
+        });
+        expect(reqRes.statusCode).toBe(201);
+        srId = reqRes.json<{ id: string }>().id;
+        latenciesMs.push(await recvPromise);
+
+        await app.fastify.inject({
+          method: 'POST',
+          url: `/v1/service-requests/${srId}/resolve`,
+          headers: { authorization: `Bearer ${waiterToken}` },
+        });
+      }
+
+      const sorted = [...latenciesMs].sort((a, b) => a - b);
+      const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(0.95 * sorted.length) - 1)] ?? 0;
+      expect(p95).toBeLessThan(1000);
+    } finally {
+      floorSocket.disconnect();
+      await withSystemDb(adminPool, async (c) => {
+        await c.query(`DELETE FROM service_requests WHERE session_id = $1`, [g.sessionId]);
+        await c.query(`DELETE FROM table_sessions WHERE id = $1`, [g.sessionId]);
+        await c.query(`DELETE FROM tables WHERE id = $1`, [tableId]);
+      });
+    }
+  });
 });
