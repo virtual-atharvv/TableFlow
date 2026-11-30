@@ -13,7 +13,7 @@ export interface PushRoutesDeps {
 
 const PushSubscriptionInputSchema = z.object({
   venueId: UuidSchema.optional(),
-  endpoint: z.string().url().max(1000),
+  endpoint: z.url().max(1000),
   keys: z.object({
     p256dh: z.string().min(8).max(512),
     auth: z.string().min(8).max(512),
@@ -135,7 +135,7 @@ export function registerPushRoutes(app: FastifyInstance, deps: PushRoutesDeps): 
       schema: {
         tags: ['push'],
         summary: 'Remove a registered staff Web Push subscription',
-        body: z.object({ endpoint: z.string().url().max(1000) }),
+        body: z.object({ endpoint: z.url().max(1000) }),
         response: { 200: z.object({ deleted: z.boolean() }) },
       },
     },

@@ -13,13 +13,13 @@ export interface GuestPrivacyDeps {
 }
 
 const GuestPrivacyExportSchema = z.object({
-  exportedAt: z.string().datetime({ offset: true }),
+  exportedAt: z.iso.datetime({ offset: true }),
   participant: z.object({
     id: UuidSchema,
     sessionId: UuidSchema,
     displayName: z.string(),
     excludedAllergens: z.array(z.string()),
-    joinedAt: z.string().datetime({ offset: true }),
+    joinedAt: z.iso.datetime({ offset: true }),
     guestProfileId: UuidSchema.nullable(),
   }),
   profile: z
@@ -29,7 +29,7 @@ const GuestPrivacyExportSchema = z.object({
       phone: z.string().nullable(),
       marketingConsent: z.boolean(),
       locale: z.string(),
-      verifiedAt: z.string().datetime({ offset: true }).nullable(),
+      verifiedAt: z.iso.datetime({ offset: true }).nullable(),
     })
     .nullable(),
   loyalty: z
@@ -45,7 +45,7 @@ const GuestPrivacyExportSchema = z.object({
       number: z.string(),
       status: z.string(),
       subtotalMinor: z.number().int().nonnegative(),
-      placedAt: z.string().datetime({ offset: true }),
+      placedAt: z.iso.datetime({ offset: true }),
     }),
   ),
   reviews: z.array(
@@ -53,7 +53,7 @@ const GuestPrivacyExportSchema = z.object({
       id: UuidSchema,
       rating: z.number().int().min(1).max(5),
       comment: z.string().nullable(),
-      createdAt: z.string().datetime({ offset: true }),
+      createdAt: z.iso.datetime({ offset: true }),
     }),
   ),
 });

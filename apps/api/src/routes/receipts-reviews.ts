@@ -819,7 +819,7 @@ export function registerReceiptsReviewRoutes(app: FastifyInstance, deps: Receipt
           201: z.object({
             id: UuidSchema,
             category: z.string(),
-            createdAt: z.string().datetime({ offset: true }),
+            createdAt: z.iso.datetime({ offset: true }),
           }),
         },
       },

@@ -3,7 +3,7 @@ import { UuidSchema } from '../id.js';
 import { RoleSchema } from '../rbac.js';
 
 export const LoginRequestSchema = z.object({
-  email: z.string().email().max(255),
+  email: z.email().max(255),
   password: z.string().min(1).max(256),
   tenantId: UuidSchema.optional(),
   totpCode: z.string().regex(/^\d{6}$/).optional(),
@@ -33,7 +33,7 @@ export const StaffActorSchema = z.object({
   tenantId: UuidSchema,
   venueId: UuidSchema.nullable(),
   role: RoleSchema,
-  email: z.string().email(),
+  email: z.email(),
   name: z.string(),
   permissions: z.array(z.string()),
 });

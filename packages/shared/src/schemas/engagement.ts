@@ -11,7 +11,7 @@ export function buildGoogleReviewUrl(googlePlaceId: string | null | undefined): 
 }
 
 export const GuestReceiptEmailSetSchema = z.object({
-  email: z.string().trim().email().max(240),
+  email: z.string().trim().pipe(z.email().max(240)),
   marketingConsent: z.boolean().default(false),
   locale: SupportedLocaleSchema.optional(),
 });
@@ -49,7 +49,7 @@ export const PublicReceiptViewSchema = z.object({
   locale: SupportedLocaleSchema,
   tableCode: z.string(),
   tableLabel: z.string(),
-  issuedAt: z.string().datetime({ offset: true }),
+  issuedAt: z.iso.datetime({ offset: true }),
   status: z.string(),
   subtotalMinor: z.number().int().nonnegative(),
   discountMinor: z.number().int().nonnegative(),
@@ -72,7 +72,7 @@ export const PublicReceiptViewSchema = z.object({
       method: PaymentMethodSchema,
       amountMinor: z.number().int().nonnegative(),
       tipMinor: z.number().int().nonnegative(),
-      capturedAt: z.string().datetime({ offset: true }).nullable(),
+      capturedAt: z.iso.datetime({ offset: true }).nullable(),
     }),
   ),
   googleReviewUrl: z.string().nullable(),
@@ -110,14 +110,14 @@ export const StaffReviewAlertViewSchema = z.object({
   comment: z.string().nullable(),
   sharedToGoogleClicked: z.boolean(),
   urgent: z.boolean(),
-  createdAt: z.string().datetime({ offset: true }),
+  createdAt: z.iso.datetime({ offset: true }),
   privateFeedback: z.array(
     z.object({
       id: UuidSchema,
       category: z.string(),
       message: z.string(),
       contactOk: z.boolean(),
-      createdAt: z.string().datetime({ offset: true }),
+      createdAt: z.iso.datetime({ offset: true }),
     }),
   ),
 });
@@ -169,7 +169,7 @@ export const LoyaltyLedgerEntrySchema = z.object({
   delta: z.number().int(),
   reason: z.string(),
   refId: z.string(),
-  createdAt: z.string().datetime({ offset: true }),
+  createdAt: z.iso.datetime({ offset: true }),
 });
 
 export const GuestLoyaltySummarySchema = z.object({
@@ -185,7 +185,7 @@ export const GuestLoyaltySummarySchema = z.object({
       rewardName: z.string(),
       code: z.string(),
       status: z.string(),
-      createdAt: z.string().datetime({ offset: true }),
+      createdAt: z.iso.datetime({ offset: true }),
     }),
   ),
   ledger: z.array(LoyaltyLedgerEntrySchema),
@@ -193,7 +193,7 @@ export const GuestLoyaltySummarySchema = z.object({
 export type GuestLoyaltySummary = z.infer<typeof GuestLoyaltySummarySchema>;
 
 export const GuestLoyaltyOptInSchema = z.object({
-  email: z.string().trim().email().optional(),
+  email: z.string().trim().pipe(z.email()).optional(),
   phone: z.string().trim().min(6).max(20).optional(),
   marketingConsent: z.boolean().default(false),
 });
@@ -241,7 +241,7 @@ export const GameRoomViewSchema = z.object({
   gameType: GameTypeSchema,
   status: z.string(),
   finishReason: GameFinishReasonSchema.nullable().optional(),
-  disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
+  disconnectDeadlineAt: z.iso.datetime({ offset: true }).nullable().optional(),
   validMoveCount: z.number().int().nonnegative().optional(),
   mode: GameModeSchema,
   seed: z.number().int(),
@@ -251,8 +251,8 @@ export const GameRoomViewSchema = z.object({
       tableId: UuidSchema,
       score: z.number().int(),
       result: z.string().nullable(),
-      disconnectedAt: z.string().datetime({ offset: true }).nullable().optional(),
-      disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
+      disconnectedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      disconnectDeadlineAt: z.iso.datetime({ offset: true }).nullable().optional(),
     }),
   ),
   state: z.record(z.string(), z.unknown()),

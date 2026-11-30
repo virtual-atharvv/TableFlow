@@ -12,8 +12,8 @@ export const PublicVenueResponseSchema = z.object({
   defaultLocale: z.string(),
   supportedLocales: z.array(z.string()),
   currency: z.string(),
-  brandTheme: z.record(z.unknown()),
-  features: z.record(z.unknown()),
+  brandTheme: z.record(z.string(), z.unknown()),
+  features: z.record(z.string(), z.unknown()),
   taxMode: z.enum(['inclusive', 'exclusive']),
   serviceChargeBps: z.number().int().nonnegative(),
   tipPresetsBps: z.array(z.number().int().nonnegative()),
@@ -106,7 +106,7 @@ export const PublicMenuResponseSchema = z.object({
       id: UuidSchema,
       name: z.string(),
       type: z.string(),
-      rule: z.record(z.unknown()),
+      rule: z.record(z.string(), z.unknown()),
       autoApply: z.boolean(),
     }),
   ),
@@ -131,25 +131,24 @@ export const AdminCategoryCreateSchema = z.object({
   visible: z.boolean().default(true),
 });
 
-export const AdminItemCreateSchema = z.object({
-  venueId: UuidSchema,
+const AdminItemBaseFields = {
   categoryId: UuidSchema,
   sku: z.string().max(40).optional(),
   basePriceMinor: z.number().int().nonnegative(),
-  currency: z.string().length(3).default('INR'),
+  currency: z.string().length(3),
   taxClassId: UuidSchema.optional(),
   stationId: UuidSchema.optional(),
-  prepTimeS: z.number().int().min(30).max(7200).default(600),
-  spiceLevel: z.number().int().min(0).max(5).default(0),
+  prepTimeS: z.number().int().min(30).max(7200),
+  spiceLevel: z.number().int().min(0).max(5),
   calories: z.number().int().nonnegative().optional(),
-  isVegetarian: z.boolean().default(false),
-  isVegan: z.boolean().default(false),
-  isHalal: z.boolean().default(false),
-  isKosher: z.boolean().default(false),
-  isGlutenFree: z.boolean().default(false),
-  requiresAgeCheck: z.boolean().default(false),
-  isAvailable: z.boolean().default(true),
-  badges: z.array(z.string()).default([]),
+  isVegetarian: z.boolean(),
+  isVegan: z.boolean(),
+  isHalal: z.boolean(),
+  isKosher: z.boolean(),
+  isGlutenFree: z.boolean(),
+  requiresAgeCheck: z.boolean(),
+  isAvailable: z.boolean(),
+  badges: z.array(z.string()),
   translations: z
     .array(
       z.object({
@@ -159,17 +158,32 @@ export const AdminItemCreateSchema = z.object({
       }),
     )
     .min(1),
-  allergens: z
-    .array(
-      z.object({
-        allergenCode: z.string().min(1),
-        level: AllergenLevelSchema.default('contains'),
-      }),
-    )
-    .default([]),
+  allergens: z.array(
+    z.object({
+      allergenCode: z.string().min(1),
+      level: AllergenLevelSchema.default('contains'),
+    }),
+  ),
+};
+
+export const AdminItemCreateSchema = z.object({
+  venueId: UuidSchema,
+  ...AdminItemBaseFields,
+  currency: AdminItemBaseFields.currency.default('INR'),
+  prepTimeS: AdminItemBaseFields.prepTimeS.default(600),
+  spiceLevel: AdminItemBaseFields.spiceLevel.default(0),
+  isVegetarian: AdminItemBaseFields.isVegetarian.default(false),
+  isVegan: AdminItemBaseFields.isVegan.default(false),
+  isHalal: AdminItemBaseFields.isHalal.default(false),
+  isKosher: AdminItemBaseFields.isKosher.default(false),
+  isGlutenFree: AdminItemBaseFields.isGlutenFree.default(false),
+  requiresAgeCheck: AdminItemBaseFields.requiresAgeCheck.default(false),
+  isAvailable: AdminItemBaseFields.isAvailable.default(true),
+  badges: AdminItemBaseFields.badges.default([]),
+  allergens: AdminItemBaseFields.allergens.default([]),
 });
 
-export const AdminItemPatchSchema = AdminItemCreateSchema.partial().omit({ venueId: true });
+export const AdminItemPatchSchema = z.object(AdminItemBaseFields).partial();
 
 export const AdminAvailabilityPatchSchema = z.object({
   isAvailable: z.boolean(),

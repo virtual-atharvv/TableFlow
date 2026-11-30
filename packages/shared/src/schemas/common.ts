@@ -4,12 +4,12 @@ import { UuidSchema } from '../id.js';
 
 export const HealthResponseSchema = z.object({
   status: z.literal('ok'),
-  ts: z.string().datetime(),
+  ts: z.iso.datetime(),
 });
 
 export const ReadyResponseSchema = z.object({
   status: z.enum(['ready', 'degraded', 'unavailable']),
-  ts: z.string().datetime(),
+  ts: z.iso.datetime(),
   checks: z.object({
     postgres: z.enum(['up', 'down']),
     redis: z.enum(['up', 'degraded', 'down']),

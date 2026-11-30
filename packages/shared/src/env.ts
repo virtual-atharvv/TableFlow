@@ -7,9 +7,9 @@ const BooleanFlagSchema = z
 export const BaseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_BASE_DOMAIN: z.string().min(1).default('localhost'),
-  API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
-  GUEST_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
-  CONSOLE_PUBLIC_URL: z.string().url().default('http://localhost:5173'),
+  API_PUBLIC_URL: z.url().default('http://localhost:4000'),
+  GUEST_PUBLIC_URL: z.url().default('http://localhost:3000'),
+  CONSOLE_PUBLIC_URL: z.url().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -27,11 +27,11 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
   QR_KEY_ENCRYPTION_KEY: z.string().min(32, 'QR_KEY_ENCRYPTION_KEY must be a base64 32-byte key'),
   DATA_ENCRYPTION_KEY: z.string().min(32, 'DATA_ENCRYPTION_KEY must be a base64 32-byte key'),
 
-  S3_ENDPOINT: z.string().url().default('http://localhost:9000'),
+  S3_ENDPOINT: z.url().default('http://localhost:9000'),
   S3_BUCKET: z.string().min(1).default('tableflow-media'),
   S3_ACCESS_KEY: z.string().min(1).default('minioadmin'),
   S3_SECRET_KEY: z.string().min(1).default('minioadmin'),
-  S3_PUBLIC_BASE_URL: z.string().url().default('http://localhost:9000/tableflow-media'),
+  S3_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/tableflow-media'),
 
   PAYMENT_PROVIDER_DEFAULT: z.enum(['mock', 'stripe', 'razorpay']).default('mock'),
   GAME_FORFEIT_MS: z.coerce.number().int().min(200).max(300_000).default(30_000),
@@ -88,7 +88,7 @@ export type ApiEnv = z.infer<typeof ApiEnvSchema>;
 export type WorkerEnv = z.infer<typeof WorkerEnvSchema>;
 
 export function parseEnv<TOutput>(
-  schema: z.ZodType<TOutput, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<TOutput>,
   rawEnv: Record<string, string | undefined>,
 ): TOutput {
   const result = schema.safeParse(rawEnv);

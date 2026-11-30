@@ -68,7 +68,7 @@ const BillListSummarySchema = z.object({
   balanceMinor: z.number().int().nonnegative(),
   status: z.string(),
   openCashPendingCount: z.number().int().nonnegative(),
-  updatedAt: z.string().datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
 });
 
 async function resolveVenueIdForStaff(

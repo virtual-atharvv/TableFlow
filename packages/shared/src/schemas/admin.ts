@@ -18,8 +18,8 @@ export const AdminDealViewSchema = z.object({
   venueId: UuidSchema,
   name: z.string(),
   type: DealTypeSchema,
-  rule: z.record(z.unknown()),
-  schedule: z.record(z.unknown()),
+  rule: z.record(z.string(), z.unknown()),
+  schedule: z.record(z.string(), z.unknown()),
   stackable: z.boolean(),
   priority: z.number().int(),
   activeFrom: z.string().nullable(),
@@ -28,20 +28,28 @@ export const AdminDealViewSchema = z.object({
 });
 export type AdminDealView = z.infer<typeof AdminDealViewSchema>;
 
-export const AdminDealCreateSchema = z.object({
-  venueId: UuidSchema.optional(),
+const AdminDealBaseFields = {
   name: z.string().min(2).max(120),
   type: DealTypeSchema,
-  rule: z.record(z.unknown()),
-  schedule: z.record(z.unknown()).default({}),
-  stackable: z.boolean().default(false),
-  priority: z.number().int().min(-100).max(1000).default(0),
-  activeFrom: z.string().datetime({ offset: true }).nullable().optional(),
-  activeTo: z.string().datetime({ offset: true }).nullable().optional(),
-  autoApply: z.boolean().default(true),
+  rule: z.record(z.string(), z.unknown()),
+  schedule: z.record(z.string(), z.unknown()),
+  stackable: z.boolean(),
+  priority: z.number().int().min(-100).max(1000),
+  activeFrom: z.iso.datetime({ offset: true }).nullable().optional(),
+  activeTo: z.iso.datetime({ offset: true }).nullable().optional(),
+  autoApply: z.boolean(),
+};
+
+export const AdminDealCreateSchema = z.object({
+  venueId: UuidSchema.optional(),
+  ...AdminDealBaseFields,
+  schedule: AdminDealBaseFields.schedule.default({}),
+  stackable: AdminDealBaseFields.stackable.default(false),
+  priority: AdminDealBaseFields.priority.default(0),
+  autoApply: AdminDealBaseFields.autoApply.default(true),
 });
 
-export const AdminDealPatchSchema = AdminDealCreateSchema.omit({ venueId: true }).partial();
+export const AdminDealPatchSchema = z.object(AdminDealBaseFields).partial();
 
 export const DealSimulateItemSchema = z.object({
   itemId: z.string().min(1).max(80),
@@ -54,7 +62,7 @@ export type DealSimulateItem = z.infer<typeof DealSimulateItemSchema>;
 
 export const DealSimulateRequestSchema = z.object({
   venueId: UuidSchema.optional(),
-  at: z.string().datetime({ offset: true }).optional(),
+  at: z.iso.datetime({ offset: true }).optional(),
   items: z.array(DealSimulateItemSchema).min(1).max(100),
 });
 
@@ -83,10 +91,10 @@ export const AdminSettingsViewSchema = z.object({
   defaultLocale: z.string(),
   supportedLocales: z.array(z.string()),
   currency: z.string(),
-  brandTheme: z.record(z.unknown()),
+  brandTheme: z.record(z.string(), z.unknown()),
   receiptFooter: z.string().nullable(),
   googlePlaceId: z.string().nullable(),
-  features: z.record(z.unknown()),
+  features: z.record(z.string(), z.unknown()),
   orderMode: z.enum(['staff_confirm', 'auto_accept', 'table_prepay']),
   sessionJoinMode: z.enum(['open', 'staff_code', 'host_approval']),
   maxOpenOrdersPerSession: z.number().int().min(1).max(100),
@@ -108,10 +116,10 @@ export const AdminSettingsPatchSchema = z.object({
   timezone: z.string().min(3).max(80).optional(),
   defaultLocale: z.enum(['en', 'hi']).optional(),
   supportedLocales: z.array(z.enum(['en', 'hi'])).min(1).optional(),
-  brandTheme: z.record(z.unknown()).optional(),
+  brandTheme: z.record(z.string(), z.unknown()).optional(),
   receiptFooter: z.string().max(400).nullable().optional(),
   googlePlaceId: z.string().max(120).nullable().optional(),
-  features: z.record(z.unknown()).optional(),
+  features: z.record(z.string(), z.unknown()).optional(),
   orderMode: z.enum(['staff_confirm', 'auto_accept', 'table_prepay']).optional(),
   sessionJoinMode: z.enum(['open', 'staff_code', 'host_approval']).optional(),
   maxOpenOrdersPerSession: z.number().int().min(1).max(100).optional(),

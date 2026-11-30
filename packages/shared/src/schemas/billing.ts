@@ -46,13 +46,13 @@ export const CashierReconciliationRecordSchema = z.object({
   id: UuidSchema,
   venueId: UuidSchema,
   submittedByUserId: UuidSchema,
-  fromAt: z.string().datetime({ offset: true }),
-  toAt: z.string().datetime({ offset: true }),
+  fromAt: z.iso.datetime({ offset: true }),
+  toAt: z.iso.datetime({ offset: true }),
   expectedCashMinor: z.number().int().nonnegative(),
   countedCashMinor: z.number().int().nonnegative(),
   varianceMinor: z.number().int(),
   notes: z.string().nullable(),
-  createdAt: z.string().datetime({ offset: true }),
+  createdAt: z.iso.datetime({ offset: true }),
 });
 export type CashierReconciliationRecord = z.infer<typeof CashierReconciliationRecordSchema>;
 
@@ -65,8 +65,8 @@ export const CashierReconciliationSubmitSchema = z.object({
 
 export const CashierReconciliationSchema = z.object({
   venueId: UuidSchema,
-  from: z.string().datetime({ offset: true }),
-  to: z.string().datetime({ offset: true }),
+  from: z.iso.datetime({ offset: true }),
+  to: z.iso.datetime({ offset: true }),
   totalsByMethod: z.array(
     z.object({
       method: PaymentMethodSchema,
@@ -106,7 +106,7 @@ export const BillLineViewSchema = z.object({
   taxRateBps: z.number().int().nonnegative(),
   taxInclusive: z.boolean(),
   claimedByParticipantId: UuidSchema.nullable(),
-  claimExpiresAt: z.string().datetime({ offset: true }).nullable(),
+  claimExpiresAt: z.iso.datetime({ offset: true }).nullable(),
   isPaid: z.boolean().optional(),
 });
 export type BillLineView = z.infer<typeof BillLineViewSchema>;
@@ -120,8 +120,8 @@ export const BillPaymentSummarySchema = z.object({
   tipMinor: z.number().int().nonnegative(),
   refundedMinor: z.number().int().nonnegative(),
   status: PaymentStatusSchema,
-  createdAt: z.string().datetime({ offset: true }),
-  capturedAt: z.string().datetime({ offset: true }).nullable(),
+  createdAt: z.iso.datetime({ offset: true }),
+  capturedAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type BillPaymentSummary = z.infer<typeof BillPaymentSummarySchema>;
 
@@ -156,7 +156,7 @@ export const BillViewSchema = z.object({
       kind: z.string(),
       amountMinor: z.number().int().nonnegative(),
       reason: z.string(),
-      createdAt: z.string().datetime({ offset: true }),
+      createdAt: z.iso.datetime({ offset: true }),
     }),
   ),
   payments: z.array(BillPaymentSummarySchema),

@@ -7,6 +7,11 @@
     "node": ">=20.20.0",
     "pnpm": ">=9.0.0"
   },
+  "pnpm": {
+    "overrides": {
+      "postcss": ">=8.5.34"
+    }
+  },
   "scripts": {
     "build": "turbo run build && node scripts/generate-traceability.mjs --check",
     "traceability:check": "node scripts/generate-traceability.mjs --check",

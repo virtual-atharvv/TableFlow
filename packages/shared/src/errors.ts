@@ -93,7 +93,7 @@ export const ProblemDetailsSchema = z.object({
   instance: z.string(),
   correlationId: z.string().optional(),
   retryable: z.boolean(),
-  details: z.record(z.unknown()).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type ProblemDetails = z.infer<typeof ProblemDetailsSchema>;

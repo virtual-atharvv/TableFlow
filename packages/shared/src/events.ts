@@ -50,7 +50,7 @@ export const EventEnvelopeBaseSchema = z.object({
   id: UuidV7Schema,
   seq: z.number().int().nonnegative(),
   room: RoomNameSchema,
-  ts: z.string().datetime({ offset: true }),
+  ts: z.iso.datetime({ offset: true }),
   venueId: UuidSchema,
   v: z.literal(1),
 });
@@ -170,7 +170,7 @@ export const EVENT_PAYLOAD_SCHEMAS = {
     turn: z.number().int().nonnegative(),
     event: z.enum(['move', 'started', 'player_disconnected', 'player_reconnected']).optional(),
     participantId: UuidSchema.optional(),
-    disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
+    disconnectDeadlineAt: z.iso.datetime({ offset: true }).nullable().optional(),
   }),
   'game.finished': z.object({
     roomId: UuidSchema,
@@ -187,14 +187,14 @@ export const EVENT_PAYLOAD_SCHEMAS = {
 
 export const EventEnvelopeSchema = EventEnvelopeBaseSchema.extend({
   type: EventTypeSchema,
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 }).superRefine((val, ctx) => {
   const payloadSchema = EVENT_PAYLOAD_SCHEMAS[val.type];
   const parsed = payloadSchema.safeParse(val.payload);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['payload', ...issue.path],
         message: issue.message,
       });

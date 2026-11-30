@@ -137,11 +137,11 @@ export function registerAdminCatalogRoutes(
         response: {
           200: z.object({
             venueId: UuidSchema,
-            menus: z.array(z.record(z.unknown())),
-            categories: z.array(z.record(z.unknown())),
-            items: z.array(z.record(z.unknown())),
-            stations: z.array(z.record(z.unknown())),
-            taxClasses: z.array(z.record(z.unknown())),
+            menus: z.array(z.record(z.string(), z.unknown())),
+            categories: z.array(z.record(z.string(), z.unknown())),
+            items: z.array(z.record(z.string(), z.unknown())),
+            stations: z.array(z.record(z.string(), z.unknown())),
+            taxClasses: z.array(z.record(z.string(), z.unknown())),
           }),
         },
       },

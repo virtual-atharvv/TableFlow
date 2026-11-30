@@ -31,9 +31,9 @@ export const ServiceRequestViewSchema = z.object({
   note: z.string().nullable(),
   status: ServiceRequestStatusSchema,
   assigneeId: UuidSchema.nullable(),
-  createdAt: z.string().datetime({ offset: true }),
-  acknowledgedAt: z.string().datetime({ offset: true }).nullable(),
-  resolvedAt: z.string().datetime({ offset: true }).nullable(),
+  createdAt: z.iso.datetime({ offset: true }),
+  acknowledgedAt: z.iso.datetime({ offset: true }).nullable(),
+  resolvedAt: z.iso.datetime({ offset: true }).nullable(),
   ageSeconds: z.number().int().nonnegative(),
 });
 export type ServiceRequestView = z.infer<typeof ServiceRequestViewSchema>;

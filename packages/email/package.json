@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@tableflow/shared": "workspace:*",
-    "nodemailer": "6.9.16"
+    "nodemailer": "10.6.2"
   },
   "devDependencies": {
     "@tableflow/config": "workspace:*",
