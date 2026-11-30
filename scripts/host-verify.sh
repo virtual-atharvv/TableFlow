@@ -115,15 +115,14 @@ for cid in "${SELECTED_IDS[@]}"; do
   start_s="$(date +%s)"
 
   host_log "START ${cid}: ${title}"
-  if (
+  set +e
+  (
     set -Eeuo pipefail
     cd "${ROOT_DIR}"
     "check_${cid}"
-  ) >"${log_file}" 2>&1; then
-    rc=0
-  else
-    rc=$?
-  fi
+  ) >"${log_file}" 2>&1
+  rc=$?
+  set -e
 
   end_s="$(date +%s)"
   dur_s=$((end_s - start_s))

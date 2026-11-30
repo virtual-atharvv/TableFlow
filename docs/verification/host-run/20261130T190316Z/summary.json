@@ -1,0 +1,128 @@
+{
+  "generatedAtUtc": "2026-11-30T19:26:07.287Z",
+  "hostOs": "Debian GNU/Linux 13 (trixie)",
+  "soakMode": false,
+  "note": "SKIPPED_TOOL_MISSING and SKIPPED_NO_KEYS count strictly as UNVERIFIED, never PASS.",
+  "totals": {
+    "total": 16,
+    "pass": 11,
+    "fail": 0,
+    "skippedToolMissing": 4,
+    "skippedNoKeys": 1,
+    "unverified": 5
+  },
+  "checks": [
+    {
+      "id": "C01",
+      "title": "Docker Compose up from zero on pinned images + health wait",
+      "status": "PASS",
+      "durationSeconds": 4,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C01.log"
+    },
+    {
+      "id": "C02",
+      "title": "Database migrate from zero + seed on compose Postgres",
+      "status": "PASS",
+      "durationSeconds": 3,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C02.log"
+    },
+    {
+      "id": "C03",
+      "title": "Build, typecheck, lint, test, coverage, and DB integration (ALLOW_DEGRADED_REDIS=false)",
+      "status": "PASS",
+      "durationSeconds": 403,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C03.log"
+    },
+    {
+      "id": "C04",
+      "title": "Two API instances + Socket.IO Redis adapter cross-instance delivery",
+      "status": "PASS",
+      "durationSeconds": 2,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C04.log"
+    },
+    {
+      "id": "C05",
+      "title": "Playwright E2E across chromium, webkit, and firefox",
+      "status": "PASS",
+      "durationSeconds": 148,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C05.log"
+    },
+    {
+      "id": "C06",
+      "title": "Lighthouse mobile Simulated Slow 4G audit (LCP<=2.0s, CLS<=0.05, TBT<=300ms)",
+      "status": "SKIPPED_TOOL_MISSING",
+      "durationSeconds": 0,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C06.log"
+    },
+    {
+      "id": "C07",
+      "title": "k6 smoke + write-path ramp (10m default, 2h with SOAK=1) with live K6_QR_SIG",
+      "status": "PASS",
+      "durationSeconds": 618,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C07.log"
+    },
+    {
+      "id": "C08",
+      "title": "Gitleaks secret scan over full git history",
+      "status": "SKIPPED_TOOL_MISSING",
+      "durationSeconds": 0,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C08.log"
+    },
+    {
+      "id": "C09",
+      "title": "pnpm audit --prod (fail on high/critical)",
+      "status": "PASS",
+      "durationSeconds": 2,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C09.log"
+    },
+    {
+      "id": "C10",
+      "title": "Semgrep scan (auto, p/owasp-top-ten, p/typescript)",
+      "status": "PASS",
+      "durationSeconds": 23,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C10.log"
+    },
+    {
+      "id": "C11",
+      "title": "Trivy filesystem + built Dockerfile image vulnerability scans",
+      "status": "SKIPPED_TOOL_MISSING",
+      "durationSeconds": 0,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C11.log"
+    },
+    {
+      "id": "C12",
+      "title": "OWASP ZAP baseline scan on Guest + API",
+      "status": "SKIPPED_TOOL_MISSING",
+      "durationSeconds": 0,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C12.log"
+    },
+    {
+      "id": "C13",
+      "title": "HTTP security header & cookie flag assertions across Guest, Console, API",
+      "status": "PASS",
+      "durationSeconds": 4,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C13.log"
+    },
+    {
+      "id": "C14",
+      "title": "Payments sandbox verification (Stripe + Razorpay live test-mode)",
+      "status": "SKIPPED_NO_KEYS",
+      "durationSeconds": 0,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C14.log"
+    },
+    {
+      "id": "C15",
+      "title": "Backup & restore drill on compose Postgres (pg_dump + fresh scratch DB)",
+      "status": "PASS",
+      "durationSeconds": 1,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C15.log"
+    },
+    {
+      "id": "C16",
+      "title": "Production compose config validation + boot check with placeholder env",
+      "status": "PASS",
+      "durationSeconds": 161,
+      "evidencePath": "/home/elliot/startup/docs/verification/host-run/20261130T190316Z/C16.log"
+    }
+  ]
+}

@@ -33,11 +33,55 @@ host_check_title() {
   esac
 }
 
+host_port_listening() {
+  local host="$1"
+  local port="$2"
+  node - "${host}" "${port}" <<'EOF'
+const net = require('node:net');
+const [host, portStr] = process.argv.slice(2);
+const sock = net.createConnection({ host, port: Number(portStr) });
+sock.once('connect', () => {
+  sock.destroy();
+  process.exit(0);
+});
+sock.once('error', () => {
+  sock.destroy();
+  process.exit(1);
+});
+setTimeout(() => process.exit(1), 500);
+EOF
+}
+
+host_resolve_compose_ports() {
+  if [[ -n "${HOST_RUN_DIR:-}" && -f "${HOST_RUN_DIR}/.compose-ports.env" ]]; then
+    # shellcheck disable=SC1091
+    source "${HOST_RUN_DIR}/.compose-ports.env"
+  fi
+  if [[ -z "${HOST_POSTGRES_PORT:-}" ]] && host_has_cmd docker && docker info >/dev/null 2>&1; then
+    local mapped_pg
+    mapped_pg="$(docker port tableflow-postgres 5432/tcp 2>/dev/null | head -n1 | sed -E 's/.*:([0-9]+)$/\1/' || true)"
+    if [[ "${mapped_pg}" =~ ^[0-9]+$ ]]; then
+      export HOST_POSTGRES_PORT="${mapped_pg}"
+    fi
+  fi
+  if [[ -z "${HOST_REDIS_PORT:-}" ]] && host_has_cmd docker && docker info >/dev/null 2>&1; then
+    local mapped_rd
+    mapped_rd="$(docker port tableflow-redis 6379/tcp 2>/dev/null | head -n1 | sed -E 's/.*:([0-9]+)$/\1/' || true)"
+    if [[ "${mapped_rd}" =~ ^[0-9]+$ ]]; then
+      export HOST_REDIS_PORT="${mapped_rd}"
+    fi
+  fi
+}
+
 host_export_compose_env() {
+  host_resolve_compose_ports
+  local pg_port="${HOST_POSTGRES_PORT:-5432}"
+  local rd_port="${HOST_REDIS_PORT:-6379}"
   export NODE_ENV='test'
-  export DATABASE_URL="${HOST_DATABASE_URL:-postgresql://tableflow_app:tableflow_app@127.0.0.1:5432/tableflow}"
-  export DIRECT_DATABASE_URL="${HOST_DIRECT_DATABASE_URL:-postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow}"
-  export REDIS_URL="${HOST_REDIS_URL:-redis://127.0.0.1:6379}"
+  export LOG_LEVEL="${LOG_LEVEL:-warn}"
+  export DATABASE_URL="${HOST_DATABASE_URL:-postgresql://tableflow_app:tableflow_app@127.0.0.1:${pg_port}/tableflow}"
+  export DIRECT_DATABASE_URL="${HOST_DIRECT_DATABASE_URL:-postgresql://tableflow:tableflow@127.0.0.1:${pg_port}/tableflow}"
+  export REDIS_URL="${HOST_REDIS_URL:-redis://127.0.0.1:${rd_port}}"
   export ALLOW_DEGRADED_REDIS='false'
   export API_HOST="${API_HOST:-127.0.0.1}"
   export API_PORT="${API_PORT:-4000}"
@@ -118,14 +162,11 @@ async function main() {
   const floors = await fetch(`${apiUrl}/v1/admin/floors`, { headers });
   if (!floors.ok) throw new Error(`Floors failed: ${floors.status}`);
   const floorsJson = await floors.json();
-  let t01Id = null;
-  for (const f of floorsJson.floors ?? []) {
-    const found = (f.tables ?? []).find((t) => t.code === 'T01');
-    if (found) {
-      t01Id = found.id;
-      break;
-    }
-  }
+  const allTables = [
+    ...(floorsJson.tables ?? []),
+    ...((floorsJson.floors ?? []).flatMap((f) => f.tables ?? [])),
+  ];
+  const t01Id = allTables.find((t) => t.code === 'T01')?.id ?? null;
   if (!t01Id) throw new Error('T01 table not found in seeded venue');
 
   const rot = await fetch(`${apiUrl}/v1/admin/tables/${t01Id}/qr/rotate`, {
@@ -177,6 +218,28 @@ check_C01() {
 
   host_log 'Tearing down any prior compose stack and volumes before zero-state boot...'
   docker compose -f "${ROOT_DIR}/infra/docker-compose.yml" down -v --remove-orphans
+
+  if [[ -z "${HOST_POSTGRES_PORT:-}" ]]; then
+    if host_port_listening 127.0.0.1 5432; then
+      HOST_POSTGRES_PORT='55432'
+      host_log 'Port 5432 already in use on host; binding compose postgres to 127.0.0.1:55432.'
+    else
+      HOST_POSTGRES_PORT='5432'
+    fi
+  fi
+  if [[ -z "${HOST_REDIS_PORT:-}" ]]; then
+    if host_port_listening 127.0.0.1 6379; then
+      HOST_REDIS_PORT='56379'
+      host_log 'Port 6379 already in use on host; binding compose redis to 127.0.0.1:56379.'
+    else
+      HOST_REDIS_PORT='6379'
+    fi
+  fi
+  export HOST_POSTGRES_PORT HOST_REDIS_PORT
+  if [[ -n "${HOST_RUN_DIR:-}" ]]; then
+    printf 'HOST_POSTGRES_PORT=%q\nHOST_REDIS_PORT=%q\n' "${HOST_POSTGRES_PORT}" "${HOST_REDIS_PORT}" > "${HOST_RUN_DIR}/.compose-ports.env"
+  fi
+
   docker compose -f "${ROOT_DIR}/infra/docker-compose.yml" up -d
 
   local attempt=0
@@ -462,7 +525,79 @@ check_C15() {
   host_has_cmd psql || return "${EXIT_CHECK_TOOL_MISSING}"
 
   host_export_compose_env
-  PG_BIN="$(dirname "$(command -v pg_dump)")" \
+  local pg_bin_dir
+  pg_bin_dir="$(dirname "$(command -v pg_dump)")"
+
+  local tmp_pg_bin=''
+  cleanup_c15() {
+    if [[ -n "${tmp_pg_bin}" ]]; then
+      rm -rf "${tmp_pg_bin}"
+    fi
+  }
+  trap cleanup_c15 RETURN
+
+  if host_has_cmd docker && docker info >/dev/null 2>&1 \
+    && [[ "$(docker inspect -f '{{.State.Running}}' tableflow-postgres 2>/dev/null || true)" == 'true' ]]; then
+    tmp_pg_bin="$(mktemp -d /tmp/host-verify-pg-XXXXXX)"
+    cat >"${tmp_pg_bin}/pg_dump" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+out_file=''
+args=()
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -f)
+      out_file="$2"
+      shift 2
+      ;;
+    postgresql://*|postgres://*)
+      args+=("$(printf '%s' "$1" | sed -E 's/@127\.0\.0\.1:[0-9]+/@127.0.0.1:5432/')")
+      shift
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+if [[ -n "${out_file}" ]]; then
+  docker exec -i tableflow-postgres pg_dump "${args[@]}" > "${out_file}"
+else
+  docker exec -i tableflow-postgres pg_dump "${args[@]}"
+fi
+EOF
+    cat >"${tmp_pg_bin}/psql" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+in_file=''
+args=()
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -f)
+      in_file="$2"
+      shift 2
+      ;;
+    postgresql://*|postgres://*)
+      args+=("$(printf '%s' "$1" | sed -E 's/@127\.0\.0\.1:[0-9]+/@127.0.0.1:5432/')")
+      shift
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+if [[ -n "${in_file}" ]]; then
+  docker exec -i tableflow-postgres psql "${args[@]}" < "${in_file}"
+else
+  docker exec -i tableflow-postgres psql "${args[@]}"
+fi
+EOF
+    chmod +x "${tmp_pg_bin}/pg_dump" "${tmp_pg_bin}/psql"
+    pg_bin_dir="${tmp_pg_bin}"
+  fi
+
+  PG_BIN="${pg_bin_dir}" \
   DIRECT_DATABASE_URL="${DIRECT_DATABASE_URL}" \
     "${ROOT_DIR}/scripts/backup-restore-drill.sh"
 }
@@ -479,12 +614,44 @@ check_C16() {
   docker compose -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" config -q
 
   local project='tableflow-prod-smoke'
+  local override_file
+  override_file="$(mktemp /tmp/host-verify-prod-smoke-XXXXXX.yml)"
+  cat >"${override_file}" <<EOF
+services:
+  api:
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://tableflow:${POSTGRES_PASSWORD}@postgres:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:${POSTGRES_PASSWORD}@postgres:5432/tableflow
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: host-verify-prod-smoke-access-secret-32c-01
+      JWT_REFRESH_SECRET: host-verify-prod-smoke-refresh-secret-32c-02
+      GUEST_SESSION_SECRET: host-verify-prod-smoke-guest-secret-32c-03
+      QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  worker:
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://tableflow:${POSTGRES_PASSWORD}@postgres:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:${POSTGRES_PASSWORD}@postgres:5432/tableflow
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: host-verify-prod-smoke-access-secret-32c-01
+      JWT_REFRESH_SECRET: host-verify-prod-smoke-refresh-secret-32c-02
+      GUEST_SESSION_SECRET: host-verify-prod-smoke-guest-secret-32c-03
+      QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+EOF
+
   cleanup_c16() {
-    docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" down -v --remove-orphans >/dev/null 2>&1 || true
+    docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" -f "${override_file}" down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -f "${override_file}"
   }
   trap cleanup_c16 RETURN
 
-  docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" up -d --build
+  docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" -f "${override_file}" build
+  docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" -f "${override_file}" up -d postgres redis
+  docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" -f "${override_file}" run --rm --no-deps api pnpm --filter @tableflow/db db:migrate
+  docker compose -p "${project}" -f "${ROOT_DIR}/infra/prod/docker-compose.prod.yml" -f "${override_file}" up -d --wait
   host_wait_http_ok 'http://127.0.0.1:4000/readyz' 60
   host_wait_http_ok 'http://127.0.0.1:3000' 60
   host_wait_http_ok 'http://127.0.0.1:5173' 60

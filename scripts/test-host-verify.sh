@@ -52,6 +52,9 @@ cat >"${STUB_BIN}/pnpm" <<'EOF'
 if [[ "${STUB_AUDIT_FAIL:-0}" == '1' ]]; then
   exit 1
 fi
+if [[ "${STUB_MIGRATE_FAIL:-0}" == '1' && "$*" == *'db:migrate'* ]]; then
+  exit 1
+fi
 exit 0
 EOF
 
@@ -137,24 +140,30 @@ if (!md.includes('UNVERIFIED') || !md.includes('SKIPPED_NO_KEYS')) {
 }
 EOF
 
-# 3. FAIL path must exit non-zero and record FAIL
+# 3. FAIL path must exit non-zero and record FAIL (including non-final step failures)
 set +e
 PATH="${STUB_BIN}:/usr/bin:/bin:$(dirname "$(command -v node)")" \
   STUB_GITLEAKS_FAIL=1 \
+  STUB_MIGRATE_FAIL=1 \
   HOST_VERIFY_ROOT="${FAKE_ROOT}" \
   HOST_RUN_DIR="${FAIL_DIR}" \
-  "${ROOT_DIR}/scripts/host-verify.sh" --only C01,C08
+  "${ROOT_DIR}/scripts/host-verify.sh" --only C01,C02,C08
 fail_rc=$?
 set -e
 if (( fail_rc == 0 )); then
-  echo 'Expected non-zero exit when C08 fails' >&2
+  echo 'Expected non-zero exit when C02/C08 fail' >&2
   exit 1
 fi
 node - "${FAIL_DIR}/summary.json" <<'EOF'
 const fs = require('node:fs');
 const s = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const byId = Object.fromEntries(s.checks.map((c) => [c.id, c]));
-if (byId['C01']?.status !== 'PASS' || byId['C08']?.status !== 'FAIL' || s.totals.fail !== 1) {
+if (
+  byId['C01']?.status !== 'PASS' ||
+  byId['C02']?.status !== 'FAIL' ||
+  byId['C08']?.status !== 'FAIL' ||
+  s.totals.fail !== 2
+) {
   throw new Error(`Unexpected fail summary: ${JSON.stringify(s)}`);
 }
 EOF
