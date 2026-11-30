@@ -2125,6 +2125,14 @@
                               "type": "integer",
                               "minimum": 0
                             },
+                            "abandonedSessionsCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "walkoutLossMinor": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
                             "tableTurnsCount": {
                               "type": "integer",
                               "minimum": 0
@@ -3260,6 +3268,75 @@
         }
       }
     },
+    "/v1/admin/catalog/import": {
+      "post": {
+        "summary": "Import or update menu items from CSV (sku,name,base_price_minor,currency,is_vegetarian,is_available)",
+        "tags": [
+          "admin-catalog"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "categoryId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "csv": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 80000
+                  }
+                },
+                "required": [
+                  "csv"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "createdCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "updatedCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "venueId",
+                    "createdCount",
+                    "updatedCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/floors": {
       "get": {
         "summary": "Get floors, sections, tables, and active QR signatures for venue",
@@ -3676,7 +3753,7 @@
     },
     "/v1/admin/qr/sheet": {
       "get": {
-        "summary": "Generate printable A4 HTML/SVG QR sheet for all venue tables",
+        "summary": "Generate printable A4 HTML/SVG or PDF QR sheet for all venue tables",
         "tags": [
           "admin-floor"
         ],
@@ -3688,6 +3765,19 @@
             },
             "in": "query",
             "name": "venueId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "html",
+                "pdf"
+              ],
+              "default": "html"
+            },
+            "in": "query",
+            "name": "format",
             "required": false
           }
         ],
@@ -5756,6 +5846,254 @@
         }
       }
     },
+    "/v1/guest/privacy/export": {
+      "get": {
+        "summary": "GDPR/DPDP self-service export of guest session & linked loyalty/profile data",
+        "tags": [
+          "guest-privacy"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "exportedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "participant": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "excludedAllergens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "joinedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "guestProfileId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "sessionId",
+                        "displayName",
+                        "excludedAllergens",
+                        "joinedAt",
+                        "guestProfileId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "profile": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "phone": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "marketingConsent": {
+                          "type": "boolean"
+                        },
+                        "locale": {
+                          "type": "string"
+                        },
+                        "verifiedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "phone",
+                        "marketingConsent",
+                        "locale",
+                        "verifiedAt"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
+                    },
+                    "loyalty": {
+                      "type": "object",
+                      "properties": {
+                        "pointsBalance": {
+                          "type": "integer"
+                        },
+                        "lifetimePoints": {
+                          "type": "integer"
+                        },
+                        "tier": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "pointsBalance",
+                        "lifetimePoints",
+                        "tier"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
+                    },
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "subtotalMinor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "placedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "status",
+                          "subtotalMinor",
+                          "placedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "reviews": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "rating": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 5
+                          },
+                          "comment": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rating",
+                          "comment",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "exportedAt",
+                    "participant",
+                    "profile",
+                    "loyalty",
+                    "orders",
+                    "reviews"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guest/privacy/erase": {
+      "post": {
+        "summary": "GDPR/DPDP erasure of guest PII while preserving immutable financial ledgers",
+        "tags": [
+          "guest-privacy"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "erased": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "participantId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "anonymizedProfileId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "nullable": true
+                    },
+                    "clearedReceiptEmails": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "erased",
+                    "participantId",
+                    "anonymizedProfileId",
+                    "clearedReceiptEmails"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/orders": {
       "get": {
         "summary": "List venue orders for the staff inbox (unconfirmed submitted orders first)",
@@ -6200,6 +6538,15 @@
                     "exclusiveMinimum": true,
                     "minimum": 0
                   },
+                  "holdCourses": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "maxItems": 5
+                  },
                   "stationOverrides": {
                     "type": "array",
                     "items": {
@@ -6276,6 +6623,96 @@
                   },
                   "required": [
                     "orderId",
+                    "status",
+                    "firedItemCount",
+                    "stationIds"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orders/{id}/courses/fire": {
+      "post": {
+        "summary": "Fire held course items (explicit course or next held course) to kitchen stations",
+        "tags": [
+          "staff-orders"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "course": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "course": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "submitted",
+                        "confirmed",
+                        "in_progress",
+                        "ready",
+                        "completed",
+                        "rejected",
+                        "cancelled"
+                      ]
+                    },
+                    "firedItemCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "stationIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "orderId",
+                    "course",
                     "status",
                     "firedItemCount",
                     "stationIds"
@@ -6595,6 +7032,80 @@
                   "required": [
                     "sourceSessionId",
                     "targetSessionId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/abandon": {
+      "post": {
+        "summary": "Mark an active ordering/paying table session as abandoned walk-out and record unpaid loss",
+        "tags": [
+          "staff-orders"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "abandoned"
+                      ]
+                    },
+                    "walkoutLossMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "status",
+                    "walkoutLossMinor"
                   ],
                   "additionalProperties": false
                 }
@@ -8264,6 +8775,260 @@
         }
       }
     },
+    "/v1/staff/push/config": {
+      "get": {
+        "summary": "Get Web Push VAPID public configuration for staff console",
+        "tags": [
+          "push"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "vapidPublicKey": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "vapidPublicKey"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/push/subscriptions": {
+      "post": {
+        "summary": "Register or refresh a Web Push subscription for background staff alerts",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 1000
+                  },
+                  "keys": {
+                    "type": "object",
+                    "properties": {
+                      "p256dh": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 512
+                      },
+                      "auth": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 512
+                      }
+                    },
+                    "required": [
+                      "p256dh",
+                      "auth"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "endpoint",
+                  "keys"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "actorKind": {
+                      "type": "string",
+                      "enum": [
+                        "staff"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "actorKind"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a registered staff Web Push subscription",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "endpoint"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guest/push/subscriptions": {
+      "post": {
+        "summary": "Register optional guest Web Push subscription for ready/bill notifications",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 1000
+                  },
+                  "keys": {
+                    "type": "object",
+                    "properties": {
+                      "p256dh": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 512
+                      },
+                      "auth": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 512
+                      }
+                    },
+                    "required": [
+                      "p256dh",
+                      "auth"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "endpoint",
+                  "keys"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "actorKind": {
+                      "type": "string",
+                      "enum": [
+                        "guest"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "sessionId",
+                    "actorKind"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/guest/bill": {
       "get": {
         "summary": "Load and synchronize current session bill, claims, and payment statuses",
@@ -8430,6 +9195,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -8793,6 +9561,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -9255,6 +10026,9 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "nullable": true
+                              },
+                              "isPaid": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -9799,6 +10573,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -10145,6 +10922,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -10527,6 +11307,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -10894,6 +11677,9 @@
                             "type": "string",
                             "format": "date-time",
                             "nullable": true
+                          },
+                          "isPaid": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -11286,6 +12072,9 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "nullable": true
+                              },
+                              "isPaid": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -11575,6 +12364,64 @@
                     "totalRefundedMinor": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "latestReconciliation": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "venueId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "submittedByUserId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "fromAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "toAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expectedCashMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "countedCashMinor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "varianceMinor": {
+                          "type": "integer"
+                        },
+                        "notes": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "venueId",
+                        "submittedByUserId",
+                        "fromAt",
+                        "toAt",
+                        "expectedCashMinor",
+                        "countedCashMinor",
+                        "varianceMinor",
+                        "notes",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -11587,6 +12434,112 @@
                     "totalCapturedMinor",
                     "totalTipMinor",
                     "totalRefundedMinor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Record end-of-day counted cash reconciliation and variance",
+        "tags": [
+          "cashier"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "venueId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720,
+                    "default": 24
+                  },
+                  "countedCashMinor": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "countedCashMinor"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "venueId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "submittedByUserId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "fromAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "toAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expectedCashMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "countedCashMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "varianceMinor": {
+                      "type": "integer"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "venueId",
+                    "submittedByUserId",
+                    "fromAt",
+                    "toAt",
+                    "expectedCashMinor",
+                    "countedCashMinor",
+                    "varianceMinor",
+                    "notes",
+                    "createdAt"
                   ],
                   "additionalProperties": false
                 }
@@ -13182,6 +14135,24 @@
                           "status": {
                             "type": "string"
                           },
+                          "finishReason": {
+                            "type": "string",
+                            "enum": [
+                              "normal",
+                              "forfeit",
+                              "abandoned"
+                            ],
+                            "nullable": true
+                          },
+                          "disconnectDeadlineAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "validMoveCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
                           "mode": {
                             "type": "string",
                             "enum": [
@@ -13211,6 +14182,16 @@
                                 },
                                 "result": {
                                   "type": "string",
+                                  "nullable": true
+                                },
+                                "disconnectedAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "nullable": true
+                                },
+                                "disconnectDeadlineAt": {
+                                  "type": "string",
+                                  "format": "date-time",
                                   "nullable": true
                                 }
                               },
@@ -13323,6 +14304,24 @@
                     "status": {
                       "type": "string"
                     },
+                    "finishReason": {
+                      "type": "string",
+                      "enum": [
+                        "normal",
+                        "forfeit",
+                        "abandoned"
+                      ],
+                      "nullable": true
+                    },
+                    "disconnectDeadlineAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "validMoveCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "mode": {
                       "type": "string",
                       "enum": [
@@ -13352,6 +14351,16 @@
                           },
                           "result": {
                             "type": "string",
+                            "nullable": true
+                          },
+                          "disconnectedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "disconnectDeadlineAt": {
+                            "type": "string",
+                            "format": "date-time",
                             "nullable": true
                           }
                         },
@@ -13436,6 +14445,24 @@
                     "status": {
                       "type": "string"
                     },
+                    "finishReason": {
+                      "type": "string",
+                      "enum": [
+                        "normal",
+                        "forfeit",
+                        "abandoned"
+                      ],
+                      "nullable": true
+                    },
+                    "disconnectDeadlineAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "validMoveCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "mode": {
                       "type": "string",
                       "enum": [
@@ -13465,6 +14492,16 @@
                           },
                           "result": {
                             "type": "string",
+                            "nullable": true
+                          },
+                          "disconnectedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "disconnectDeadlineAt": {
+                            "type": "string",
+                            "format": "date-time",
                             "nullable": true
                           }
                         },
@@ -13549,6 +14586,24 @@
                     "status": {
                       "type": "string"
                     },
+                    "finishReason": {
+                      "type": "string",
+                      "enum": [
+                        "normal",
+                        "forfeit",
+                        "abandoned"
+                      ],
+                      "nullable": true
+                    },
+                    "disconnectDeadlineAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "validMoveCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "mode": {
                       "type": "string",
                       "enum": [
@@ -13578,6 +14633,16 @@
                           },
                           "result": {
                             "type": "string",
+                            "nullable": true
+                          },
+                          "disconnectedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "disconnectDeadlineAt": {
+                            "type": "string",
+                            "format": "date-time",
                             "nullable": true
                           }
                         },
@@ -13682,6 +14747,24 @@
                     "status": {
                       "type": "string"
                     },
+                    "finishReason": {
+                      "type": "string",
+                      "enum": [
+                        "normal",
+                        "forfeit",
+                        "abandoned"
+                      ],
+                      "nullable": true
+                    },
+                    "disconnectDeadlineAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "validMoveCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "mode": {
                       "type": "string",
                       "enum": [
@@ -13711,6 +14794,16 @@
                           },
                           "result": {
                             "type": "string",
+                            "nullable": true
+                          },
+                          "disconnectedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "disconnectDeadlineAt": {
+                            "type": "string",
+                            "format": "date-time",
                             "nullable": true
                           }
                         },

@@ -1,6 +1,6 @@
 {
   "generatedFrom": "docs/api/openapi.json",
-  "routeCount": 112,
+  "routeCount": 122,
   "actorColumns": [
     "anonymous",
     "guest_own",
@@ -14,7 +14,7 @@
     "revoked_device"
   ],
   "actorCount": 10,
-  "matrixSize": 1120,
+  "matrixSize": 1220,
   "routes": [
     {
       "method": "GET",
@@ -1985,6 +1985,67 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/v1/admin/catalog/import",
+      "summary": "Import or update menu items from CSV (sku,name,base_price_minor,currency,is_vegetarian,is_available)",
+      "tags": [
+        "admin-catalog"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "menu:edit"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"waiter\" lacks [menu:edit])"
+        },
+        "staff_kitchen": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"kitchen\" lacks [menu:edit])"
+        },
+        "staff_cashier": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"cashier\" lacks [menu:edit])"
+        },
+        "wrong_tenant_staff": {
+          "decision": "tenant_isolated_own_only",
+          "expectedStatusDescription": "200/201/400/404 isolated strictly to Tenant B (0 Tenant A records)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
       "method": "GET",
       "path": "/v1/admin/floors",
       "summary": "Get floors, sections, tables, and active QR signatures for venue",
@@ -2349,7 +2410,7 @@
     {
       "method": "GET",
       "path": "/v1/admin/qr/sheet",
-      "summary": "Generate printable A4 HTML/SVG QR sheet for all venue tables",
+      "summary": "Generate printable A4 HTML/SVG or PDF QR sheet for all venue tables",
       "tags": [
         "admin-floor"
       ],
@@ -3269,6 +3330,126 @@
     },
     {
       "method": "GET",
+      "path": "/v1/guest/privacy/export",
+      "summary": "GDPR/DPDP self-service export of guest session & linked loyalty/profile data",
+      "tags": [
+        "guest-privacy"
+      ],
+      "authKind": "guest",
+      "requiredPermissions": [],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "allow_guest_own",
+          "expectedStatusDescription": "200/201/400/404/409 (authorized for own session)"
+        },
+        "guest_other": {
+          "decision": "own_session_scoped_only",
+          "expectedStatusDescription": "200/201/400/404/409 strictly scoped to guest_other (0 guest_own leakage)"
+        },
+        "staff_owner": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_manager": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_waiter": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_kitchen": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_cashier": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "wrong_tenant_staff": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/guest/privacy/erase",
+      "summary": "GDPR/DPDP erasure of guest PII while preserving immutable financial ledgers",
+      "tags": [
+        "guest-privacy"
+      ],
+      "authKind": "guest",
+      "requiredPermissions": [],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "allow_guest_own",
+          "expectedStatusDescription": "200/201/400/404/409 (authorized for own session)"
+        },
+        "guest_other": {
+          "decision": "own_session_scoped_only",
+          "expectedStatusDescription": "200/201/400/404/409 strictly scoped to guest_other (0 guest_own leakage)"
+        },
+        "staff_owner": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_manager": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_waiter": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_kitchen": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_cashier": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "wrong_tenant_staff": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        }
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/orders",
       "summary": "List venue orders for the staff inbox (unconfirmed submitted orders first)",
       "tags": [
@@ -3388,6 +3569,70 @@
       "method": "POST",
       "path": "/v1/orders/{id}/confirm",
       "summary": "Confirm a submitted order and fire items to kitchen stations cleanly",
+      "tags": [
+        "staff-orders"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "order:confirm"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_kitchen": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"kitchen\" lacks [order:confirm])"
+        },
+        "staff_cashier": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"cashier\" lacks [order:confirm])"
+        },
+        "wrong_tenant_staff": {
+          "decision": "deny_cross_tenant_resource",
+          "expectedStatuses": [
+            403,
+            404
+          ],
+          "expectedStatusDescription": "403/404 (RLS hides or RBAC blocks Tenant A resource)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/orders/{id}/courses/fire",
+      "summary": "Fire held course items (explicit course or next held course) to kitchen stations",
       "tags": [
         "staff-orders"
       ],
@@ -3695,6 +3940,71 @@
             409
           ],
           "expectedStatusDescription": "403/404/409 (RLS hides Tenant A session)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/sessions/{id}/abandon",
+      "summary": "Mark an active ordering/paying table session as abandoned walk-out and record unpaid loss",
+      "tags": [
+        "staff-orders"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "bill:void"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"waiter\" lacks [bill:void])"
+        },
+        "staff_kitchen": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"kitchen\" lacks [bill:void])"
+        },
+        "staff_cashier": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"cashier\" lacks [bill:void])"
+        },
+        "wrong_tenant_staff": {
+          "decision": "deny_cross_tenant_resource",
+          "expectedStatuses": [
+            403,
+            404
+          ],
+          "expectedStatusDescription": "403/404 (RLS hides or RBAC blocks Tenant A resource)"
         },
         "revoked_device": {
           "decision": "deny_401",
@@ -4752,6 +5062,240 @@
     },
     {
       "method": "GET",
+      "path": "/v1/staff/push/config",
+      "summary": "Get Web Push VAPID public configuration for staff console",
+      "tags": [
+        "push"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "order:view"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_kitchen": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_cashier": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "wrong_tenant_staff": {
+          "decision": "tenant_isolated_own_only",
+          "expectedStatusDescription": "200/201/400/404 isolated strictly to Tenant B (0 Tenant A records)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/staff/push/subscriptions",
+      "summary": "Register or refresh a Web Push subscription for background staff alerts",
+      "tags": [
+        "push"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "order:view"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_kitchen": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_cashier": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "wrong_tenant_staff": {
+          "decision": "tenant_isolated_own_only",
+          "expectedStatusDescription": "200/201/400/404 isolated strictly to Tenant B (0 Tenant A records)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/staff/push/subscriptions",
+      "summary": "Remove a registered staff Web Push subscription",
+      "tags": [
+        "push"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "order:view"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_kitchen": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_cashier": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "wrong_tenant_staff": {
+          "decision": "tenant_isolated_own_only",
+          "expectedStatusDescription": "200/201/400/404 isolated strictly to Tenant B (0 Tenant A records)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/guest/push/subscriptions",
+      "summary": "Register optional guest Web Push subscription for ready/bill notifications",
+      "tags": [
+        "push"
+      ],
+      "authKind": "guest",
+      "requiredPermissions": [],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "allow_guest_own",
+          "expectedStatusDescription": "200/201/400/404/409 (authorized for own session)"
+        },
+        "guest_other": {
+          "decision": "own_session_scoped_only",
+          "expectedStatusDescription": "200/201/400/404/409 strictly scoped to guest_other (0 guest_own leakage)"
+        },
+        "staff_owner": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_manager": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_waiter": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_kitchen": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "staff_cashier": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "wrong_tenant_staff": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Guest session required"
+        }
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/guest/bill",
       "summary": "Load and synchronize current session bill, claims, and payment statuses",
       "tags": [
@@ -5416,6 +5960,67 @@
           "decision": "deny_403",
           "expectedStatus": 403,
           "expectedStatusDescription": "403 Forbidden (role \"kitchen\" lacks [bill:view])"
+        },
+        "staff_cashier": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "wrong_tenant_staff": {
+          "decision": "tenant_isolated_own_only",
+          "expectedStatusDescription": "200/201/400/404 isolated strictly to Tenant B (0 Tenant A records)"
+        },
+        "revoked_device": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Bearer required"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/cashier/reconciliation",
+      "summary": "Record end-of-day counted cash reconciliation and variance",
+      "tags": [
+        "cashier"
+      ],
+      "authKind": "staff",
+      "requiredPermissions": [
+        "bill:view",
+        "reports:view"
+      ],
+      "expectations": {
+        "anonymous": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Unauthorized"
+        },
+        "guest_own": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "guest_other": {
+          "decision": "deny_401",
+          "expectedStatus": 401,
+          "expectedStatusDescription": "401 Staff/Device auth required"
+        },
+        "staff_owner": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_manager": {
+          "decision": "allow_staff_role",
+          "expectedStatusDescription": "200/201/204/400/404/409 (role has required permissions)"
+        },
+        "staff_waiter": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"waiter\" lacks [bill:view, reports:view])"
+        },
+        "staff_kitchen": {
+          "decision": "deny_403",
+          "expectedStatus": 403,
+          "expectedStatusDescription": "403 Forbidden (role \"kitchen\" lacks [bill:view, reports:view])"
         },
         "staff_cashier": {
           "decision": "allow_staff_role",

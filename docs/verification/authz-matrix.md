@@ -1,8 +1,8 @@
 # API Authorization Matrix (`docs/api/openapi.json`)
 
-- **Route count**: `112`
+- **Route count**: `122`
 - **Actor profiles**: `10` (anonymous, guest_own, guest_other, staff_owner, staff_manager, staff_waiter, staff_kitchen, staff_cashier, wrong_tenant_staff, revoked_device)
-- **Total matrix cells**: `1120` (`112 x 10`)
+- **Total matrix cells**: `1220` (`122 x 10`)
 - **Machine-checked artifact**: [authz-matrix.json](./authz-matrix.json)
 - **Enforced in test**: [authz-matrix.integration.test.ts](../../apps/api/src/__tests__/authz-matrix.integration.test.ts)
 
@@ -40,6 +40,7 @@
 | PATCH | `/v1/admin/items/{id}/availability` | staff_or_device | item:86 | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | 403 | 403/404 | 401 |
 | POST | `/v1/admin/media/upload-intent` | staff | menu:edit | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 200(B) | 401 |
 | GET | `/v1/admin/catalog/export` | staff | menu:edit | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 200(B) | 401 |
+| POST | `/v1/admin/catalog/import` | staff | menu:edit | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 200(B) | 401 |
 | GET | `/v1/admin/floors` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 200(B) | 401 |
 | POST | `/v1/admin/floors` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 200(B) | 401 |
 | POST | `/v1/admin/sections` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 200(B) | 401 |
@@ -61,13 +62,17 @@
 | POST | `/v1/guest/cart/validate` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | POST | `/v1/guest/orders` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | POST | `/v1/guest/orders/{id}/cancel` | guest | - | 401 | ALLOW | 403/404 | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
+| GET | `/v1/guest/privacy/export` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
+| POST | `/v1/guest/privacy/erase` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | GET | `/v1/orders` | staff_or_device | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
 | POST | `/v1/orders` | staff | order:create_on_behalf | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 200(B) | 401 |
 | POST | `/v1/orders/{id}/confirm` | staff | order:confirm | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | 403 | 403/404 | 401 |
+| POST | `/v1/orders/{id}/courses/fire` | staff | order:confirm | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | 403 | 403/404 | 401 |
 | POST | `/v1/orders/{id}/reject` | staff | order:reject | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | 403 | 403/404 | 401 |
 | POST | `/v1/order-items/{id}/void` | staff | item:void | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | 403 | 403/404 | 401 |
 | POST | `/v1/sessions/{id}/transfer` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 403/404 | 401 |
 | POST | `/v1/sessions/{id}/merge` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 403/404/409 | 401 |
+| POST | `/v1/sessions/{id}/abandon` | staff | bill:void | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 403/404 | 401 |
 | PATCH | `/v1/tables/{id}/status` | staff | table:manage | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 403/404 | 401 |
 | GET | `/v1/admin/stations` | staff_or_device | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
 | POST | `/v1/admin/stations` | staff | settings:edit | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 200(B) | 401 |
@@ -85,6 +90,10 @@
 | POST | `/v1/service-requests/{id}/ack` | staff | request:ack | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 403/404 | 401 |
 | POST | `/v1/service-requests/{id}/resolve` | staff | request:resolve | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 403/404 | 401 |
 | GET | `/v1/floor/live` | staff_or_device | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
+| GET | `/v1/staff/push/config` | staff | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
+| POST | `/v1/staff/push/subscriptions` | staff | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
+| DELETE | `/v1/staff/push/subscriptions` | staff | order:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | ALLOW | ALLOW | 200(B) | 401 |
+| POST | `/v1/guest/push/subscriptions` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | GET | `/v1/guest/bill` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | POST | `/v1/guest/bill/claim` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | POST | `/v1/guest/bill/payments/intent` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
@@ -96,6 +105,7 @@
 | POST | `/v1/cashier/bills/{id}/void` | staff | bill:void | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 403/404 | 401 |
 | POST | `/v1/cashier/payments/{id}/refund` | staff | payment:refund | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | 403 | 403/404 | 401 |
 | GET | `/v1/cashier/reconciliation` | staff | bill:view | 401 | 401 | 401 | ALLOW | ALLOW | ALLOW | 403 | ALLOW | 200(B) | 401 |
+| POST | `/v1/cashier/reconciliation` | staff | bill:view, reports:view | 401 | 401 | 401 | ALLOW | ALLOW | 403 | 403 | ALLOW | 200(B) | 401 |
 | POST | `/v1/guest/receipt-email` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | GET | `/v1/guest/receipt` | guest | - | 401 | ALLOW | 200(own) | 401 | 401 | 401 | 401 | 401 | 401 | 401 |
 | GET | `/v1/r/{token}` | public | - | PUB | PUB | PUB | PUB | PUB | PUB | PUB | PUB | PUB | PUB |

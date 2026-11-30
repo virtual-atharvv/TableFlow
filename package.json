@@ -8,7 +8,9 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
-    "build": "turbo run build",
+    "build": "turbo run build && node scripts/generate-traceability.mjs --check",
+    "traceability:check": "node scripts/generate-traceability.mjs --check",
+    "traceability:write": "node scripts/generate-traceability.mjs --write",
     "dev": "turbo run dev --parallel",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
