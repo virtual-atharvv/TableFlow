@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -21,6 +22,11 @@ import {
 } from '../lib/crypto.js';
 import { createLogger } from '../lib/logger.js';
 import { MetricsRegistry } from '../lib/metrics.js';
+import {
+  createStationPrinterAdapter,
+  InMemoryPrinterAdapter,
+  NoopPrinterAdapter,
+} from '../lib/printer.js';
 import { haversineDistanceMeters, signGuestToken, verifyGuestToken } from '../lib/qr.js';
 import { RateLimiter } from '../lib/rate-limit.js';
 import { RedisManager } from '../lib/redis.js';
@@ -42,6 +48,11 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     expect(decryptField(cipher, key)).toBe('guest@example.com');
     expect(decryptField(encryptField('x', shortKey), shortKey)).toBe('x');
     expect(() => decryptField('bad', key)).toThrow();
+    const [ivPart, tagPart, dataPart] = cipher.split('.');
+    const badIv = Buffer.alloc(8, 1).toString('base64url');
+    const badTag = Buffer.alloc(8, 2).toString('base64url');
+    expect(() => decryptField(`${badIv}.${tagPart}.${dataPart}`, key)).toThrow();
+    expect(() => decryptField(`${ivPart}.${badTag}.${dataPart}`, key)).toThrow();
     expect(blindIndex(' Guest@Example.COM ', key)).toBe(blindIndex('guest@example.com', key));
     expect(sha256Hex('abc')).toHaveLength(64);
     expect(generateOpaqueToken(16).length).toBeGreaterThan(10);
@@ -186,5 +197,62 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     const withStaff = { actor: { kind: 'staff', userId: 'u1' } } as unknown as FastifyRequest;
     expect(requireActor(withStaff)).toMatchObject({ kind: 'staff' });
     expect(requireStaff(withStaff).userId).toBe('u1');
+  });
+
+  it('resolves station printer adapters and delivers formatted ESC/POS payloads', async () => {
+    const sampleTicket = {
+      orderId: 'o-1',
+      orderNumber: 'ORD-01',
+      stationId: 'st-1',
+      stationName: 'Tandoor',
+      tableLabel: 'Table 01',
+      items: [{ name: 'Paneer Tikka', qty: 2, course: 1, notes: 'extra smoky' }],
+      printedAt: new Date('2026-11-30T12:00:00.000Z'),
+    };
+
+    const noop = createStationPrinterAdapter(null);
+    expect(noop).toBeInstanceOf(NoopPrinterAdapter);
+    await expect(noop.printTicket(sampleTicket)).resolves.toBeUndefined();
+    expect(createStationPrinterAdapter('   ')).toBeInstanceOf(NoopPrinterAdapter);
+    expect(createStationPrinterAdapter('printer.local:badport')).toBeInstanceOf(NoopPrinterAdapter);
+    expect(createStationPrinterAdapter('printer.local:99999')).toBeInstanceOf(NoopPrinterAdapter);
+
+    const memory = new InMemoryPrinterAdapter();
+    expect(createStationPrinterAdapter('printer.local:9100', memory)).toBe(memory);
+    await memory.printTicket(sampleTicket);
+    expect(memory.printed[0]?.payload.toString('utf8')).toContain('NOTE: extra smoky');
+
+    expect(createStationPrinterAdapter('printer.local').kind).toBe('escpos-tcp');
+
+    const chunks: Buffer[] = [];
+    const server = net.createServer((sock) => {
+      sock.on('data', (d) => chunks.push(d));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', () => {
+        resolve();
+      }),
+    );
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+
+    try {
+      const tcpAdapter = createStationPrinterAdapter(`tcp://127.0.0.1:${port}`);
+      await tcpAdapter.printTicket({
+        ...sampleTicket,
+        items: [{ name: 'Garlic Naan', qty: 1, course: 1, notes: null }],
+      });
+      const received = Buffer.concat(chunks).toString('utf8');
+      expect(received).toContain('TABLEFLOW KITCHEN (TANDOOR)');
+      expect(received).toContain('1x [C1] Garlic Naan');
+    } finally {
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+    }
+
+    await expect(createStationPrinterAdapter(`127.0.0.1:${port}`).printTicket(sampleTicket)).rejects.toThrow();
   });
 });

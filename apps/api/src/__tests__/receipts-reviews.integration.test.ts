@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiEnvSchema,
@@ -487,6 +487,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
       }
 
       // Signed email webhook verification when RESEND_API_KEY configured
+      const mailWebhookSecret = `re_test_${randomBytes(12).toString('hex')}`;
       const hmacApp = await buildApp({
         env: parseEnv(ApiEnvSchema, {
           NODE_ENV: 'test',
@@ -498,7 +499,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
           GUEST_SESSION_SECRET: 'p8-test-guest-secret-minimum-32-chars-03',
           QR_KEY_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
           DATA_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
-          RESEND_API_KEY: 're_test_hmac_secret',
+          RESEND_API_KEY: mailWebhookSecret,
         }),
         skipRealtime: true,
       });
@@ -515,7 +516,7 @@ describe('Phase P8 Receipts (+PDF), Bounce Webhooks, Non-Gated Reviews & Manager
             })
           ).statusCode,
         ).toBe(401);
-        const goodSig = createHmac('sha256', 're_test_hmac_secret')
+        const goodSig = createHmac('sha256', mailWebhookSecret)
           .update(JSON.stringify(whPayload), 'utf8')
           .digest('hex');
         expect(

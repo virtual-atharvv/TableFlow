@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   createPaymentProviderRegistry,
@@ -76,7 +76,7 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
   });
 
   it('verifies Stripe t=...,v1=... HMAC-SHA256 webhook signatures and rejects forgeries/expired timestamps', () => {
-    const whSecret = 'whsec_test_stripe_secret_32_chars_min';
+    const whSecret = `whsec_${randomBytes(16).toString('hex')}`;
     const stripe = new StripePaymentProvider('', whSecret, 300);
     const rawBody = JSON.stringify({
       id: 'evt_stripe_1',
@@ -112,7 +112,7 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
   });
 
   it('verifies Razorpay X-Razorpay-Signature HMAC-SHA256 webhook signatures cleanly', () => {
-    const whSecret = 'rzp_whsec_test_secret_123456';
+    const whSecret = `rzp_whsec_${randomBytes(12).toString('hex')}`;
     const rzp = new RazorpayPaymentProvider('', '', whSecret);
     const rawBody = JSON.stringify({
       event: 'payment.captured',
@@ -282,24 +282,26 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       ).status,
     ).toBe('awaiting_transfer');
 
-    const stripe2 = new StripePaymentProvider('sk_test', 'whsec_test_stripe_secret_32_chars_min', 300);
+    const stripeWebhookKey = `whsec_${randomBytes(16).toString('hex')}`;
+    const stripe2 = new StripePaymentProvider('sk_test', stripeWebhookKey, 300);
     const ts2 = 1_764_320_000;
     for (const [evType, expectedSt] of [
       ['charge.refunded', 'refunded'],
       ['payment_intent.payment_failed', 'failed'],
     ] as const) {
       const rb = JSON.stringify({ id: 'evt_2', type: evType, data: { object: { id: 'pi_2', last_payment_error: { code: 'expired' } } } });
-      const s2 = createHmac('sha256', 'whsec_test_stripe_secret_32_chars_min').update(`${ts2}.${rb}`, 'utf8').digest('hex');
+      const s2 = createHmac('sha256', stripeWebhookKey).update(`${ts2}.${rb}`, 'utf8').digest('hex');
       expect(stripe2.verifyWebhook({ rawBody: rb, signatureHeader: `t=${ts2},v1=${s2}`, nowEpochSeconds: ts2 }).status).toBe(expectedSt);
     }
 
-    const rzp2 = new RazorpayPaymentProvider('id', 'sec', 'rzp_whsec_test_secret_123456');
+    const rzpWebhookKey = `rzp_whsec_${randomBytes(12).toString('hex')}`;
+    const rzp2 = new RazorpayPaymentProvider('id', 'sec', rzpWebhookKey);
     for (const [evType, expectedSt] of [
       ['refund.processed', 'refunded'],
       ['payment.failed', 'failed'],
     ] as const) {
       const rb = JSON.stringify({ event: evType, payload: { payment: { entity: { id: 'pay_2', order_id: 'ord_2', error_code: 'BAD' } } } });
-      const s2 = createHmac('sha256', 'rzp_whsec_test_secret_123456').update(rb, 'utf8').digest('hex');
+      const s2 = createHmac('sha256', rzpWebhookKey).update(rb, 'utf8').digest('hex');
       expect(rzp2.verifyWebhook({ rawBody: rb, signatureHeader: s2 }).status).toBe(expectedSt);
     }
   });
@@ -332,7 +334,8 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       // Stripe PaymentIntent contract:
       // Docs: https://docs.stripe.com/api/payment_intents/create
       // Docs: https://docs.stripe.com/api/idempotent_requests
-      const stripe = new StripePaymentProvider('sk_test_contract', 'whsec_test_contract', 300);
+      const contractStripeWhKey = `whsec_${randomBytes(12).toString('hex')}`;
+      const stripe = new StripePaymentProvider('sk_test_contract', contractStripeWhKey, 300);
       const sRes = await stripe.createIntent({
         paymentId: 'pay_101',
         billId: 'bill_202',
@@ -363,7 +366,8 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       // Razorpay Order contract:
       // Docs: https://razorpay.com/docs/api/orders/create/
       // Docs: https://razorpay.com/docs/webhooks/validate-test/
-      const rzp = new RazorpayPaymentProvider('rzp_key', 'rzp_sec', 'rzp_whsec_test');
+      const contractRzpWhKey = `rzp_whsec_${randomBytes(10).toString('hex')}`;
+      const rzp = new RazorpayPaymentProvider('rzp_key', 'rzp_sec', contractRzpWhKey);
       await rzp.createIntent({
         paymentId: 'pay_401',
         billId: 'bill_502',
@@ -419,7 +423,7 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       // Buffer rawBody, malformed signature segments, and empty-length timingSafeEqual branch
       const bufBody = Buffer.from(JSON.stringify({ type: 'payment_intent.succeeded', data: { object: {} } }), 'utf8');
       const ts = 1_764_320_000;
-      const bufSig = createHmac('sha256', 'whsec_test_contract').update(`${ts}.${bufBody.toString('utf8')}`, 'utf8').digest('hex');
+      const bufSig = createHmac('sha256', contractStripeWhKey).update(`${ts}.${bufBody.toString('utf8')}`, 'utf8').digest('hex');
       const verifiedStripeBuf = stripe.verifyWebhook({
         rawBody: bufBody,
         signatureHeader: `badpart,t=${ts},v1=${bufSig}`,
@@ -431,7 +435,7 @@ describe('PaymentProviders & HMAC Webhook Verification', () => {
       );
 
       const rzpBuf = Buffer.from(JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_only' } } } }), 'utf8');
-      const rzpSig = createHmac('sha256', 'rzp_whsec_test').update(rzpBuf.toString('utf8'), 'utf8').digest('hex');
+      const rzpSig = createHmac('sha256', contractRzpWhKey).update(rzpBuf.toString('utf8'), 'utf8').digest('hex');
       expect(rzp.verifyWebhook({ rawBody: rzpBuf, signatureHeader: rzpSig }).providerRef).toBe('pay_only');
     } finally {
       globalThis.fetch = originalFetch;

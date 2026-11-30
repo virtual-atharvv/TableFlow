@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiEnvSchema,
@@ -18,8 +18,8 @@ const runtimeDbUrl =
   process.env.DATABASE_URL ?? 'postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow';
 const adminDbUrl =
   process.env.DIRECT_DATABASE_URL ?? 'postgresql://tableflow:tableflow@localhost:5432/tableflow';
-const stripeWebhookSecret = 'whsec_p7_integration_test_secret_123';
-const razorpayWebhookSecret = 'rzp_whsec_p7_integration_secret_456';
+const stripeWebhookSecret = `whsec_${randomBytes(16).toString('hex')}`;
+const razorpayWebhookSecret = `rzp_${randomBytes(16).toString('hex')}`;
 
 describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Postgres)', () => {
   const pool = createPgPool(runtimeDbUrl);

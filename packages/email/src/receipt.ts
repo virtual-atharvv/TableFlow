@@ -1,18 +1,10 @@
 import {
+  escapeHtml,
   formatMinorCurrency,
   formatVenueDateTime,
   type PublicReceiptView,
 } from '@tableflow/shared';
 import type { EmailAttachment } from './index.js';
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 function escapePdfText(text: string): string {
   // Strip non-printable or non-Latin1 characters for standard PDF Type1 Helvetica encoding

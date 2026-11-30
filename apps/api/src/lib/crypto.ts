@@ -60,7 +60,14 @@ export function decryptField(payload: string, base64Key: string): string {
   const iv = Buffer.from(parts[0], 'base64url');
   const tag = Buffer.from(parts[1], 'base64url');
   const ciphertext = Buffer.from(parts[2], 'base64url');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  if (tag.length !== 16) {
+    throw new AppError({
+      code: ErrorCode.INTERNAL_ERROR,
+      httpStatus: 500,
+      message: 'Invalid encrypted field authentication tag',
+    });
+  }
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }

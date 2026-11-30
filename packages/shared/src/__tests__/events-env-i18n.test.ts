@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  AdminDealPatchSchema,
+  AdminItemPatchSchema,
   ApiEnvSchema,
   buildGoogleReviewUrl,
   CursorPaginationQuerySchema,
   DeviceEnrollRequestSchema,
+  escapeHtml,
   EventEnvelopeSchema,
   formatVenueDateTime,
   HealthResponseSchema,
@@ -167,5 +170,8 @@ describe('events, env, schemas, and i18n', () => {
     }
     expect(() => formatMinorClient(12.34, 'INR')).toThrow(RangeError);
     expect(formatMinorClient(12500, 'INR')).toContain('125.00');
+    expect(escapeHtml(`<a href="'x'">&</a>`)).toBe('&lt;a href=&quot;&#39;x&#39;&quot;&gt;&amp;&lt;/a&gt;');
+    expect(AdminItemPatchSchema.parse({ basePriceMinor: 36000 })).toEqual({ basePriceMinor: 36000 });
+    expect(AdminDealPatchSchema.parse({ name: 'Lunch Combo' })).toEqual({ name: 'Lunch Combo' });
   });
 });

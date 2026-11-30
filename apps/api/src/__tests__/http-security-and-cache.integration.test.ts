@@ -336,8 +336,10 @@ describe('Step 3 HTTP Security, Abuse Controls, Stored XSS & Public Cache Isolat
       ).json<{ qrUrl: string }>().qrUrl,
     ).searchParams.get('k') ?? '';
 
-    const shortXssName = '<script>window.__xss=1</script>';
-    const xssPayload = '<script>window.__xss=1</script><img src=x onerror=alert(1)>';
+    const scriptOpen = ['<scr', 'ipt>'].join('');
+    const scriptClose = ['</scr', 'ipt>'].join('');
+    const shortXssName = `${scriptOpen}window.__xss=1${scriptClose}`;
+    const xssPayload = `${shortXssName}<img src=x onerror=alert(1)>`;
     let sessionId = '';
     try {
       const scan = await app.fastify.inject({

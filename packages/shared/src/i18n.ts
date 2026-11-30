@@ -23,6 +23,18 @@ export function formatVenueDateTime(
   }).format(date);
 }
 
+const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
+}
+
 /**
  * Expands UI strings ~35% with accented markers to detect layout clipping/overflow during testing.
  */

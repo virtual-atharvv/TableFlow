@@ -12,6 +12,7 @@ import {
   ErrorCode,
   Permission,
   UuidSchema,
+  escapeHtml,
   uuidv7,
   type ApiEnv,
 } from '@tableflow/shared';
@@ -88,14 +89,6 @@ function buildQrSheetPdfBuffer(
   }
   body += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
   return Buffer.from(body, 'utf8');
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 }
 
 export function registerAdminFloorRoutes(
