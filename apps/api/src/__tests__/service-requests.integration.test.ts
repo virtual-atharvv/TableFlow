@@ -542,7 +542,9 @@ describe('Phase P6 Service Requests, Coalescing, SLA Escalation & Live Floor Map
         let srId = '';
         const t0 = performance.now();
         const recvPromise = new Promise<number>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error(`Timeout waiting for floor WS pulse #${i}`)), 3000);
+          const timer = setTimeout(() => {
+            reject(new Error(`Timeout waiting for floor WS pulse #${i}`));
+          }, 3000);
           const handler = (ev: EventEnvelope) => {
             if (ev.type === 'service_request.created') {
               const elapsed = performance.now() - t0;
