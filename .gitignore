@@ -17,6 +17,7 @@ coverage/
 
 # Local DB / runtime state
 .pgdata/
+.compose-ports.env
 *.log
 *.pid
 
