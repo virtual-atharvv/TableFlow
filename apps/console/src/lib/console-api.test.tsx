@@ -61,7 +61,11 @@ beforeEach(() => {
 
 describe('console-api client & ConsoleShell live mode', () => {
   it('manages storage and executes console REST endpoints with error handling', async () => {
-    expect(getConsoleApiBaseUrl()).toBe('http://localhost:4000');
+    expect(getConsoleApiBaseUrl({})).toBe('http://localhost:4000');
+    expect(getConsoleApiBaseUrl({ VITE_API_URL: 'http://127.0.0.1:4000/' })).toBe(
+      'http://127.0.0.1:4000',
+    );
+    expect(getConsoleApiBaseUrl()).toMatch(/^https?:\/\//);
 
     const authSample: ConsoleAuthState = {
       accessToken: 'tok-1',
@@ -383,7 +387,7 @@ describe('console-api client & ConsoleShell live mode', () => {
       if (url.endsWith('/v1/orders')) {
         return new Response(JSON.stringify({ orders: [] }), { status: 200 });
       }
-      if (url.endsWith('/v1/kds/tickets')) {
+      if (url.includes('/v1/kds/tickets')) {
         return new Response(JSON.stringify({ tickets: [] }), { status: 200 });
       }
       if (url.endsWith('/v1/admin/stations')) {
@@ -432,11 +436,53 @@ describe('console-api client & ConsoleShell live mode', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Orders$/ }));
     handlers['event']?.({ type: 'order.submitted', room: `venue:${authSample.actor.venueId}:orders`, seq: 7 });
     fireEvent.click(screen.getByRole('button', { name: /^KDS$/ }));
-    handlers['event']?.({ type: 'kds.ticket.created', room: `venue:${authSample.actor.venueId}:expo`, seq: 8 });
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([u]) => typeof u === 'string' && u.includes('/v1/kds/tickets')),
+      ).toBe(true);
+    });
+    const countKdsCalls = () =>
+      fetchMock.mock.calls.filter(([u]) => typeof u === 'string' && u.includes('/v1/kds/tickets'))
+        .length;
+    const kdsCallsBeforeBurst = countKdsCalls();
+    handlers['event']?.({
+      type: 'table.status_changed',
+      room: `venue:${authSample.actor.venueId}:floor`,
+      seq: 8,
+      ts: '2026-11-30T17:00:00.000Z',
+      payload: { orderId: 'o-1' },
+    });
+    handlers['event']?.({
+      type: 'order.item.fired',
+      room: `venue:${authSample.actor.venueId}:orders`,
+      seq: 9,
+      ts: '2026-11-30T17:00:00.000Z',
+      payload: { orderId: 'o-1' },
+    });
+    handlers['event']?.({
+      type: 'kds.ticket.created',
+      room: `venue:${authSample.actor.venueId}:expo`,
+      seq: 10,
+      ts: '2026-11-30T17:00:00.000Z',
+      payload: { orderId: 'o-1' },
+    });
+    await waitFor(() => {
+      expect(countKdsCalls()).toBe(kdsCallsBeforeBurst + 1);
+    });
+    handlers['event']?.({
+      type: 'kds.ticket.created',
+      room: `venue:${authSample.actor.venueId}:expo`,
+      seq: 11,
+      ts: '2026-11-30T17:00:01.000Z',
+      payload: { orderId: 'o-2' },
+    });
+    await waitFor(() => {
+      expect(countKdsCalls()).toBe(kdsCallsBeforeBurst + 2);
+    });
     fireEvent.click(screen.getByRole('button', { name: /^Cashier$/ }));
-    handlers['event']?.({ type: 'bill.updated', room: `venue:${authSample.actor.venueId}:orders`, seq: 9 });
+    handlers['event']?.({ type: 'bill.updated', room: `venue:${authSample.actor.venueId}:orders`, seq: 12 });
     fireEvent.click(screen.getByRole('button', { name: /^Admin$/ }));
-    handlers['event']?.({ type: 'menu.availability_changed', room: `venue:${authSample.actor.venueId}:menu`, seq: 10 });
+    handlers['event']?.({ type: 'menu.availability_changed', room: `venue:${authSample.actor.venueId}:menu`, seq: 13 });
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();

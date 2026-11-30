@@ -1,9 +1,39 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import pg from 'pg';
 
-export const API_URL = 'http://localhost:4000';
-export const GUEST_URL = 'http://localhost:3000';
-export const CONSOLE_URL = 'http://localhost:5173';
+export const API_URL = process.env['API_PUBLIC_URL'] ?? 'http://localhost:4000';
+export const GUEST_URL = process.env['GUEST_PUBLIC_URL'] ?? 'http://localhost:3000';
+export const CONSOLE_URL = process.env['CONSOLE_PUBLIC_URL'] ?? 'http://localhost:5173';
+
+const AUTH_CACHE_PATH = path.join(os.tmpdir(), 'tableflow-e2e-login-cache.json');
+
+interface CachedAuthEntry {
+  readonly cachedAt: number;
+  readonly data: {
+    readonly accessToken: string;
+    readonly actor: { readonly venueId: string | null; readonly tenantId: string };
+  };
+}
+
+function readAuthCache(): Record<string, CachedAuthEntry> {
+  try {
+    return JSON.parse(fs.readFileSync(AUTH_CACHE_PATH, 'utf8')) as Record<string, CachedAuthEntry>;
+  } catch {
+    return {};
+  }
+}
+
+function writeAuthCache(cache: Record<string, CachedAuthEntry>): void {
+  try {
+    fs.writeFileSync(AUTH_CACHE_PATH, JSON.stringify(cache), 'utf8');
+  } catch {
+    // ignore tmp cache write failure
+  }
+}
 
 export function createAdminPool(): pg.Pool {
   const connectionString =
@@ -12,7 +42,35 @@ export function createAdminPool(): pg.Pool {
   return new pg.Pool({ connectionString });
 }
 
+async function clearE2eQrRateLimits(): Promise<void> {
+  const redisUrl = process.env['REDIS_URL'] ?? 'redis://127.0.0.1:6379';
+  let parsed: URL;
+  try {
+    parsed = new URL(redisUrl);
+  } catch {
+    return;
+  }
+  const host = parsed.hostname || '127.0.0.1';
+  const port = Number(parsed.port || '6379');
+  await new Promise<void>((resolve) => {
+    const sock = net.createConnection({ host, port });
+    const done = (): void => {
+      sock.destroy();
+      resolve();
+    };
+    sock.setTimeout(1000, done);
+    sock.once('error', done);
+    sock.once('close', () => {
+      resolve();
+    });
+    sock.once('connect', () => {
+      sock.end('DEL rl:qr:127.0.0.1 rl:qr:::1 rl:qr:::ffff:127.0.0.1\r\nQUIT\r\n');
+    });
+  });
+}
+
 export async function resetDemoActiveState(pool: pg.Pool): Promise<void> {
+  await clearE2eQrRateLimits();
   const client = await pool.connect();
   try {
     await client.query(`SELECT set_config('app.system_bypass', 'on', false)`);
@@ -51,18 +109,49 @@ export async function apiLogin(
   readonly accessToken: string;
   readonly actor: { readonly venueId: string | null; readonly tenantId: string };
 }> {
-  const res = await fetch(`${API_URL}/v1/auth/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) {
-    throw new Error(`Login failed for ${email}: ${res.status} ${await res.text()}`);
+  const cacheKey = `${API_URL}|${email.toLowerCase()}`;
+  const cache = readAuthCache();
+  const cached = cache[cacheKey];
+  if (cached !== undefined && Date.now() - cached.cachedAt < 120_000) {
+    try {
+      const probe = await fetch(`${API_URL}/v1/staff/orders`, {
+        headers: { authorization: `Bearer ${cached.data.accessToken}` },
+      });
+      if (probe.status !== 401) {
+        return cached.data;
+      }
+    } catch {
+      // fall through to fresh login
+    }
   }
-  return (await res.json()) as {
-    accessToken: string;
-    actor: { venueId: string | null; tenantId: string };
-  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await fetch(`${API_URL}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (res.status === 429 && attempt === 0) {
+      const errBody = (await res.json().catch(() => ({}))) as {
+        details?: { retryAfterSeconds?: number };
+      };
+      const waitS = Math.min(Math.max(Number(errBody.details?.retryAfterSeconds ?? 5), 1), 65);
+      await new Promise((resolve) => setTimeout(resolve, (waitS + 1) * 1000));
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`Login failed for ${email}: ${res.status} ${await res.text()}`);
+    }
+    const data = (await res.json()) as {
+      accessToken: string;
+      actor: { venueId: string | null; tenantId: string };
+    };
+    const nextCache = readAuthCache();
+    nextCache[cacheKey] = { cachedAt: Date.now(), data };
+    writeAuthCache(nextCache);
+    return data;
+  }
+  throw new Error(`Login failed for ${email} after retry`);
 }
 
 export async function fetchTableQrUrls(ownerToken: string): Promise<Record<string, string>> {
@@ -89,7 +178,15 @@ export async function signInConsolePage(
   targetUrl: string,
   email: string,
   password: string,
+  options?: { readonly useForm?: boolean },
 ): Promise<void> {
+  if (options?.useForm !== true) {
+    const auth = await apiLogin(email, password);
+    const serialized = JSON.stringify(auth);
+    await page.addInitScript((val: string) => {
+      window.localStorage.setItem('tf_console_auth_v1', val);
+    }, serialized);
+  }
   await page.goto(targetUrl);
   const signOutBtn = page.getByRole('button', { name: /Sign Out/i });
   const heading = page.getByRole('heading', { name: 'Staff Sign In' });

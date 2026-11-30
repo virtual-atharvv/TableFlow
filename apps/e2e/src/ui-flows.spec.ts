@@ -204,7 +204,11 @@ test.describe('P1 86-Sync, P2 FloorEditor Persistence & P9 Two-Browser Games E2E
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await ctx.newPage();
     try {
+      const resolveT15 = page.waitForResponse(
+        (res) => res.url().includes('/v1/guest/sessions/resolve') && res.status() === 200,
+      );
       await page.goto(t15Url);
+      await resolveT15;
       await expect(page.getByText('Smoked Paneer Tikka')).toBeVisible();
       await expect(page.getByText('0 items')).toBeVisible();
       const firstCookie = (await ctx.cookies()).find((c) => c.name === 'tf_guest')?.value ?? '';
@@ -221,7 +225,11 @@ test.describe('P1 86-Sync, P2 FloorEditor Persistence & P9 Two-Browser Games E2E
       await expect(page.getByText('1 item')).toBeVisible();
 
       // Same browser navigates to T16 -> cookie rotates to T16, cart is fresh (not T15's cart)
+      const resolveT16 = page.waitForResponse(
+        (res) => res.url().includes('/v1/guest/sessions/resolve') && res.status() === 200,
+      );
       await page.goto(t16Url);
+      await resolveT16;
       await expect(page.getByText('Dahi Puri Chaat')).toBeVisible();
       await expect(page.getByText('0 items')).toBeVisible();
       const secondCookie = (await ctx.cookies()).find((c) => c.name === 'tf_guest')?.value ?? '';

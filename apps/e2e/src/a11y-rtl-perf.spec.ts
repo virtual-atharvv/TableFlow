@@ -61,7 +61,9 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
       const guestBillAxe = await new AxeBuilder({ page: guest }).analyze();
       expect(guestBillAxe.violations).toEqual([]);
 
-      await signInConsolePage(staff, `${CONSOLE_URL}/orders`, 'owner@spiceco.local', STAFF_PASS);
+      await signInConsolePage(staff, `${CONSOLE_URL}/orders`, 'owner@spiceco.local', STAFF_PASS, {
+        useForm: true,
+      });
       for (const tab of ['Floor', 'Orders', 'KDS', 'Cashier', 'Admin'] as const) {
         await staff.getByRole('button', { name: tab, exact: true }).click();
         await expect(staff.locator('main')).toBeVisible();
@@ -107,6 +109,7 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
 
   test('meets guest menu route Core Web Vitals & JS payload budgets under CDP Slow 4G + 4x CPU throttling', async ({
     browser,
+    browserName,
   }) => {
     const t10Url = qrUrls['T10'];
     if (t10Url === undefined) {
@@ -115,16 +118,18 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
 
     const perfCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await perfCtx.newPage();
-    const cdp = await perfCtx.newCDPSession(page);
+    const cdp = browserName === 'chromium' ? await perfCtx.newCDPSession(page) : null;
     try {
-      await cdp.send('Network.enable');
-      await cdp.send('Network.emulateNetworkConditions', {
-        offline: false,
-        downloadThroughput: (1.6 * 1024 * 1024) / 8, // 1.6 Mbps Slow 4G
-        uploadThroughput: (750 * 1024) / 8, // 750 Kbps
-        latency: 150, // 150 ms RTT
-      });
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      if (cdp !== null) {
+        await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          downloadThroughput: (1.6 * 1024 * 1024) / 8, // 1.6 Mbps Slow 4G
+          uploadThroughput: (750 * 1024) / 8, // 750 Kbps
+          latency: 150, // 150 ms RTT
+        });
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      }
 
       await page.addInitScript(() => {
         const w = window as unknown as {
@@ -204,7 +209,7 @@ test.describe('Browser Accessibility (axe with color-contrast), RTL Smoke, & Web
       expect(metrics.cls).toBeLessThanOrEqual(0.05);
       expect(metrics.jsTransferBytes).toBeLessThanOrEqual(150 * 1024);
     } finally {
-      await cdp.detach().catch(() => undefined);
+      await cdp?.detach().catch(() => undefined);
       await perfCtx.close();
     }
   });

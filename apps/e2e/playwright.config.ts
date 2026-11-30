@@ -3,6 +3,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
 
+const apiPublicUrl = process.env['API_PUBLIC_URL'] ?? 'http://localhost:4000';
+const guestPublicUrl = process.env['GUEST_PUBLIC_URL'] ?? 'http://localhost:3000';
+const consolePublicUrl = process.env['CONSOLE_PUBLIC_URL'] ?? 'http://localhost:5173';
+
 const sharedEnv: Record<string, string> = {
   NODE_ENV: 'test',
   DATABASE_URL:
@@ -15,11 +19,11 @@ const sharedEnv: Record<string, string> = {
   ALLOW_DEGRADED_REDIS: 'false',
   API_HOST: '0.0.0.0',
   API_PORT: '4000',
-  API_PUBLIC_URL: 'http://localhost:4000',
-  GUEST_PUBLIC_URL: 'http://localhost:3000',
-  CONSOLE_PUBLIC_URL: 'http://localhost:5173',
-  NEXT_PUBLIC_API_URL: 'http://localhost:4000',
-  VITE_API_URL: 'http://localhost:4000',
+  API_PUBLIC_URL: apiPublicUrl,
+  GUEST_PUBLIC_URL: guestPublicUrl,
+  CONSOLE_PUBLIC_URL: consolePublicUrl,
+  NEXT_PUBLIC_API_URL: process.env['NEXT_PUBLIC_API_URL'] ?? apiPublicUrl,
+  VITE_API_URL: process.env['VITE_API_URL'] ?? apiPublicUrl,
   PAYMENT_PROVIDER_DEFAULT: 'mock',
   EMAIL_PROVIDER: 'mailpit',
   EMAIL_FROM: 'TableFlow <no-reply@example.com>',
@@ -75,23 +79,23 @@ export default defineConfig({
     {
       command: 'node dist/server.js',
       cwd: path.join(ROOT_DIR, 'apps/api'),
-      url: 'http://localhost:4000/readyz',
+      url: `${apiPublicUrl}/readyz`,
       reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
       timeout: 30_000,
       env: sharedEnv,
     },
     {
-      command: './node_modules/.bin/next start -p 3000 -H localhost',
+      command: './node_modules/.bin/next start -p 3000 -H 0.0.0.0',
       cwd: path.join(ROOT_DIR, 'apps/guest'),
-      url: 'http://localhost:3000',
+      url: guestPublicUrl,
       reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
       timeout: 30_000,
       env: sharedEnv,
     },
     {
-      command: './node_modules/.bin/vite preview --port 5173 --strictPort --host localhost',
+      command: './node_modules/.bin/vite preview --port 5173 --strictPort --host 0.0.0.0',
       cwd: path.join(ROOT_DIR, 'apps/console'),
-      url: 'http://localhost:5173',
+      url: consolePublicUrl,
       reuseExistingServer: process.env['E2E_REUSE_SERVERS'] === '1',
       timeout: 30_000,
       env: sharedEnv,

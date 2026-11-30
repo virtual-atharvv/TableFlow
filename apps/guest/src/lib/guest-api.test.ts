@@ -39,7 +39,11 @@ afterEach(() => {
 
 describe('guest-api catalog cache bypass, error handling & endpoint wrappers', () => {
   it('passes cache no-store when bypassCache is true in fetchPublicMenu', async () => {
-    expect(getApiBaseUrl()).toBe('http://localhost:4000');
+    expect(getApiBaseUrl({})).toBe('http://localhost:4000');
+    expect(getApiBaseUrl({ NEXT_PUBLIC_API_URL: 'http://127.0.0.1:4000/' })).toBe(
+      'http://127.0.0.1:4000',
+    );
+    expect(getApiBaseUrl()).toMatch(/^https?:\/\//);
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ menus: [] }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 

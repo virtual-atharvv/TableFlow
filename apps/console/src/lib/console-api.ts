@@ -40,8 +40,11 @@ export class ConsoleApiError extends Error {
 
 const STORAGE_KEY = 'tf_console_auth_v1';
 
-export function getConsoleApiBaseUrl(): string {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+export function getConsoleApiBaseUrl(
+  envOverride?: Record<string, string | undefined>,
+): string {
+  const env =
+    envOverride ?? (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   const configured = env?.['VITE_API_URL'];
   if (typeof configured === 'string' && configured.length > 0) {
     return configured.replace(/\/+$/, '');

@@ -178,9 +178,16 @@ export function ConsoleShell({
   const [auditLogs, setAuditLogs] = useState<readonly AdminAuditEntryView[]>(initialAuditLogs);
 
   const lastSeqRef = useRef<Record<string, number>>({});
+  const lastEventTsByPathRef = useRef<Partial<Record<ConsoleNavItem['path'], string>>>({});
   const stationsLoadedRef = useRef(initialStations.length > 0);
   const activePathRef = useRef<ConsoleNavItem['path']>(activePath);
   activePathRef.current = activePath;
+  const refreshInFlightRef = useRef(false);
+  const pendingRefreshRef = useRef<{
+    token: string;
+    targetRole: Role;
+    targetPath: ConsoleNavItem['path'];
+  } | null>(null);
 
   useEffect(() => {
     if (!live || auth === null) {
@@ -192,8 +199,62 @@ export function ConsoleShell({
     }
   }, [activePath, auth, live, navItems]);
 
+  const shouldRefreshPathForEvent = (
+    targetPath: ConsoleNavItem['path'],
+    eventType: EventEnvelope['type'],
+  ): boolean => {
+    if (targetPath === '/kds') {
+      return (
+        eventType.startsWith('kds.ticket.') ||
+        eventType.startsWith('order.item.') ||
+        eventType === 'order.rejected' ||
+        eventType === 'order.cancelled' ||
+        eventType === 'menu.availability_changed'
+      );
+    }
+    if (targetPath === '/floor') {
+      return (
+        eventType.startsWith('table.') ||
+        eventType.startsWith('session.') ||
+        eventType.startsWith('service_request.') ||
+        eventType.startsWith('order.') ||
+        eventType.startsWith('bill.') ||
+        eventType.startsWith('payment.')
+      );
+    }
+    if (targetPath === '/orders') {
+      return (
+        eventType.startsWith('order.') ||
+        eventType.startsWith('kds.ticket.') ||
+        eventType.startsWith('table.') ||
+        eventType.startsWith('session.') ||
+        eventType.startsWith('menu.')
+      );
+    }
+    if (targetPath === '/cashier') {
+      return (
+        eventType.startsWith('bill.') ||
+        eventType.startsWith('payment.') ||
+        eventType.startsWith('order.') ||
+        eventType.startsWith('receipt.') ||
+        eventType.startsWith('session.')
+      );
+    }
+    return (
+      eventType.startsWith('menu.') ||
+      eventType.startsWith('payment.') ||
+      eventType.startsWith('order.') ||
+      eventType.startsWith('bill.')
+    );
+  };
+
   const refreshLiveData = useCallback(
     async (token: string, targetRole: Role, targetPath: ConsoleNavItem['path']) => {
+      if (refreshInFlightRef.current) {
+        pendingRefreshRef.current = { token, targetRole, targetPath };
+        return;
+      }
+      refreshInFlightRef.current = true;
       try {
         setApiError(null);
         if (targetPath === '/floor' && hasPermission(targetRole, Permission.ORDER_VIEW)) {
@@ -240,6 +301,13 @@ export function ConsoleShell({
         }
       } catch (err) {
         setApiError(err instanceof Error ? err.message : 'Unable to load console data');
+      } finally {
+        refreshInFlightRef.current = false;
+        const pending = pendingRefreshRef.current;
+        if (pending !== null) {
+          pendingRefreshRef.current = null;
+          void refreshLiveData(pending.token, pending.targetRole, pending.targetPath);
+        }
       }
     },
     [],
@@ -291,7 +359,20 @@ export function ConsoleShell({
 
     socket.on('event', (ev: EventEnvelope) => {
       lastSeqRef.current[ev.room] = Math.max(lastSeqRef.current[ev.room] ?? 0, ev.seq);
-      void refreshLiveData(auth.accessToken, auth.actor.role, activePathRef.current);
+      const currentPath = activePathRef.current;
+      if (!shouldRefreshPathForEvent(currentPath, ev.type)) {
+        return;
+      }
+      if (typeof ev.ts === 'string' && ev.ts.length > 0) {
+        const rawOrderId = ev.payload['orderId'];
+        const orderKey = typeof rawOrderId === 'string' ? rawOrderId : '';
+        const dedupeKey = `${ev.ts}:${orderKey}`;
+        if (lastEventTsByPathRef.current[currentPath] === dedupeKey) {
+          return;
+        }
+        lastEventTsByPathRef.current[currentPath] = dedupeKey;
+      }
+      void refreshLiveData(auth.accessToken, auth.actor.role, currentPath);
     });
 
     return () => {
