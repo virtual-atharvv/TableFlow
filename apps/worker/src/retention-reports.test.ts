@@ -33,7 +33,7 @@ describe('worker expiry/GDPR retention and daily summary report jobs', () => {
 
     const fakePool = {
       connect: vi.fn(async () => ({
-        query: vi.fn(async (sql: string, params?: unknown[]) => {
+        query: vi.fn(async (sql: string) => {
           if (typeof sql === 'string' && /^(BEGIN|COMMIT|ROLLBACK|SELECT set_config)/.test(sql)) {
             return { rows: [] };
           }
@@ -123,5 +123,102 @@ describe('worker expiry/GDPR retention and daily summary report jobs', () => {
     expect(emailProvider.sent[0]?.subject).toContain('Daily Summary (2026-11-30)');
     expect(emailProvider.sent[0]?.text).toContain('Orders: 18');
     expect(emailProvider.sent[0]?.text).toContain('Walk-outs: 1');
+  });
+
+  it('covers empty retention sweeps, single-venue scope, zero recipients, null aggregates, and send failures', async () => {
+    const emptyPool = {
+      connect: vi.fn(async () => ({
+        query: vi.fn(async (sql: string) => {
+          if (typeof sql === 'string' && /^(BEGIN|COMMIT|ROLLBACK|SELECT set_config)/.test(sql)) {
+            return { rows: [] };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      })),
+    } as unknown as WorkerPool;
+
+    const emptyStats = await runRetentionSweep(emptyPool);
+    expect(emptyStats).toEqual({
+      expiredSessions: 0,
+      purgedIdempotencyKeys: 0,
+      anonymizedProfiles: 0,
+      scrubbedReceiptEmails: 0,
+    });
+
+    // Venue with zero active managers/owners
+    const noRecipientsPool = {
+      connect: vi.fn(async () => ({
+        query: vi.fn(async (sql: string) => {
+          if (typeof sql === 'string' && /^(BEGIN|COMMIT|ROLLBACK|SELECT set_config)/.test(sql)) {
+            return { rows: [] };
+          }
+          if (sql.includes('FROM venues')) {
+            return {
+              rows: [
+                {
+                  id: '019372a1-0000-7000-8000-000000000010',
+                  tenant_id: '019372a1-0000-7000-8000-000000000001',
+                  name: 'Spice & Co.',
+                  currency: 'INR',
+                  timezone: 'Asia/Kolkata',
+                },
+              ],
+            };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      })),
+    } as unknown as WorkerPool;
+
+    const failingProvider = {
+      name: 'memory' as const,
+      send: vi.fn(async () => {
+        throw new Error('SMTP 550 mailbox unavailable');
+      }),
+    };
+
+    const skippedRes = await sendDailySummaryReports(noRecipientsPool, {
+      emailProvider: failingProvider,
+      venueId: '019372a1-0000-7000-8000-000000000010',
+      hours: 12,
+    });
+    expect(skippedRes).toEqual({ venuesProcessed: 1, emailsSent: 0, failed: 0 });
+
+    // Venue with active recipient but failing email provider -> increments failed count safely
+    const failSendPool = {
+      connect: vi.fn(async () => ({
+        query: vi.fn(async (sql: string) => {
+          if (typeof sql === 'string' && /^(BEGIN|COMMIT|ROLLBACK|SELECT set_config)/.test(sql)) {
+            return { rows: [] };
+          }
+          if (sql.includes('FROM venues')) {
+            return {
+              rows: [
+                {
+                  id: '019372a1-0000-7000-8000-000000000010',
+                  tenant_id: '019372a1-0000-7000-8000-000000000001',
+                  name: 'Spice & Co.',
+                  currency: 'INR',
+                  timezone: 'Asia/Kolkata',
+                },
+              ],
+            };
+          }
+          if (sql.includes('FROM memberships m')) {
+            return { rows: [{ email: 'owner@spiceco.local' }] };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      })),
+    } as unknown as WorkerPool;
+
+    const failRes = await sendDailySummaryReports(failSendPool, {
+      emailProvider: failingProvider,
+      venueId: '019372a1-0000-7000-8000-000000000010',
+    });
+    expect(failRes).toEqual({ venuesProcessed: 1, emailsSent: 0, failed: 1 });
   });
 });
