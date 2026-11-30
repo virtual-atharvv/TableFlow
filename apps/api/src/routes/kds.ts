@@ -325,6 +325,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
           ready_at: Date | null;
           notes: string | null;
           allergen_snapshot: string[];
+          modifiers: string[];
           order_number: string;
           round_no: number;
           order_status: KdsTicketView['orderStatus'];
@@ -335,6 +336,10 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
                   oi.qty, oi.status, oi.station_id, st.name AS station_name,
                   oi.course, oi.prep_target_s, oi.fired_at, oi.ready_at,
                   oi.notes, oi.allergen_snapshot,
+                  COALESCE(
+                    (SELECT array_agg(m.name_snapshot) FROM order_item_modifiers m WHERE m.order_item_id = oi.id),
+                    ARRAY[]::text[]
+                  ) AS modifiers,
                   o.number AS order_number, o.round_no, o.status AS order_status,
                   t.code AS table_code, t.label AS table_label
            FROM order_items oi
@@ -351,18 +356,6 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
 
         if (rowsRes.rows.length === 0) {
           return [];
-        }
-
-        const oiIds = rowsRes.rows.map((r) => r.id);
-        const modsRes = await client.query<{ order_item_id: string; name_snapshot: string }>(
-          `SELECT order_item_id, name_snapshot FROM order_item_modifiers WHERE order_item_id = ANY($1::uuid[])`,
-          [oiIds],
-        );
-        const modsByOi = new Map<string, string[]>();
-        for (const m of modsRes.rows) {
-          const arr = modsByOi.get(m.order_item_id) ?? [];
-          arr.push(m.name_snapshot);
-          modsByOi.set(m.order_item_id, arr);
         }
 
         const ticketMap = new Map<
@@ -423,7 +416,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
             readyAt: r.ready_at?.toISOString() ?? null,
             notes: r.notes,
             allergens: r.allergen_snapshot,
-            modifiers: modsByOi.get(r.id) ?? [],
+            modifiers: r.modifiers,
           });
         }
 

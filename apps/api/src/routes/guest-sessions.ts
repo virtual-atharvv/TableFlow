@@ -96,46 +96,61 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
       const fingerprintHash = sha256Hex(`${request.ip}|${request.headers['user-agent'] ?? 'ua'}`);
 
       const resolved = await withSystemDb(deps.pool, async (client) => {
-        const venueRes = await client.query<{
-          id: string;
+        const lookupRes = await client.query<{
+          venue_id: string;
           tenant_id: string;
           default_locale: string;
           lat: number | null;
           lng: number | null;
           geofence_radius_m: number | null;
           session_join_mode: string | null;
+          table_id: string | null;
+          table_code: string | null;
+          table_status: string | null;
+          key_version: number | null;
+          secret_enc: string | null;
         }>(
-          `SELECT v.id, v.tenant_id, v.default_locale, v.lat, v.lng, v.geofence_radius_m,
-                  vs.session_join_mode
+          `SELECT v.id AS venue_id, v.tenant_id, v.default_locale, v.lat, v.lng, v.geofence_radius_m,
+                  vs.session_join_mode,
+                  t.id AS table_id, t.code AS table_code, t.status AS table_status,
+                  k.key_version, k.secret_enc
            FROM venues v
            LEFT JOIN venue_settings vs ON vs.venue_id = v.id
-           WHERE v.slug = $1
-           LIMIT 1`,
-          [venueSlug],
+           LEFT JOIN tables t ON t.venue_id = v.id AND t.code = $2
+           LEFT JOIN table_qr_keys k ON k.table_id = t.id AND k.active = true
+           WHERE v.slug = $1`,
+          [venueSlug, tableCode],
         );
-        const venue = venueRes.rows[0];
-        if (venue === undefined) {
+        const firstRow = lookupRes.rows[0];
+        if (firstRow === undefined) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Venue not found' });
         }
-
-        const tableRes = await client.query<{ id: string; code: string; status: string }>(
-          `SELECT id, code, status FROM tables WHERE venue_id = $1 AND code = $2 LIMIT 1`,
-          [venue.id, tableCode],
-        );
-        const table = tableRes.rows[0];
-        if (table === undefined) {
+        if (firstRow.table_id === null || firstRow.table_code === null || firstRow.table_status === null) {
           throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Table not found' });
         }
 
-        const keysRes = await client.query<{ key_version: number; secret_enc: string }>(
-          `SELECT key_version, secret_enc FROM table_qr_keys WHERE table_id = $1 AND active = true`,
-          [table.id],
-        );
+        const venue = {
+          id: firstRow.venue_id,
+          tenant_id: firstRow.tenant_id,
+          default_locale: firstRow.default_locale,
+          lat: firstRow.lat,
+          lng: firstRow.lng,
+          geofence_radius_m: firstRow.geofence_radius_m,
+          session_join_mode: firstRow.session_join_mode,
+        };
+        const table = {
+          id: firstRow.table_id,
+          code: firstRow.table_code,
+          status: firstRow.table_status,
+        };
 
         let signatureValid = false;
-        for (const keyRow of keysRes.rows) {
-          const plainSecret = decryptField(keyRow.secret_enc, deps.env.QR_KEY_ENCRYPTION_KEY);
-          if (verifyQrSignature(plainSecret, venue.id, table.id, keyRow.key_version, k)) {
+        for (const row of lookupRes.rows) {
+          if (row.key_version === null || row.secret_enc === null) {
+            continue;
+          }
+          const plainSecret = decryptField(row.secret_enc, deps.env.QR_KEY_ENCRYPTION_KEY);
+          if (verifyQrSignature(plainSecret, venue.id, table.id, row.key_version, k)) {
             signatureValid = true;
             break;
           }
@@ -208,6 +223,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
                 return {
                   outcome: 'joined' as const,
                   actor: parsedGuest,
+                  reusedToken: existingCookie,
                   sessionCode: active.code,
                   joinMode: SessionJoinModeSchema.parse(venue.session_join_mode ?? 'open'),
                   geofenceWarning,
@@ -440,7 +456,10 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
         });
       }
 
-      const guestToken = await signGuestToken(resolved.actor, deps.env.GUEST_SESSION_SECRET);
+      const guestToken =
+        'reusedToken' in resolved && typeof resolved.reusedToken === 'string'
+          ? resolved.reusedToken
+          : await signGuestToken(resolved.actor, deps.env.GUEST_SESSION_SECRET);
       setGuestCookie(reply, isProd, guestToken);
       return reply.code(200).send({
         status: 'joined',

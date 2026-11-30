@@ -10,6 +10,7 @@ const peakHold = __ENV.K6_HOLD_DURATION || '';
 
 export const options = peakHold
   ? {
+      noCookiesReset: true,
       scenarios: {
         steady_dining_peak: {
           executor: 'ramping-vus',
@@ -28,6 +29,7 @@ export const options = peakHold
       },
     }
   : {
+      noCookiesReset: true,
       scenarios: {
         steady_dining_peak: {
           executor: 'ramping-vus',
@@ -77,11 +79,13 @@ export default function () {
   });
 
   if (qrSig.length > 0) {
+    const seq = (__VU - 1) * 1000 + __ITER;
+    const simIp = `10.${(Math.floor(seq / 62500) % 240) + 1}.${Math.floor(seq / 250) % 250}.${(seq % 250) + 1}`;
     const resolveRes = http.post(
       `${baseUrl}/v1/guest/sessions/resolve`,
       JSON.stringify({ venueSlug, tableCode, k: qrSig, displayName: 'LoadGuest' }),
       {
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'X-Forwarded-For': simIp },
         tags: { kind: 'write' },
       },
     );

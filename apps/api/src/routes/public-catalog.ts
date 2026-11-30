@@ -28,8 +28,15 @@ const MenuQuerySchema = z.object({
   dietary: z.enum(['veg', 'vegan', 'halal', 'gluten_free']).optional(),
   excludeAllergens: z.string().max(200).optional(),
   maxSpice: z.coerce.number().int().min(0).max(5).optional(),
-  at: z.string().datetime({ offset: true }).optional(),
+  at: z.iso.datetime({ offset: true }).optional(),
 });
+
+type CachedMenuSnapshot = Omit<PublicMenuResponse, 'generatedAt'>;
+interface CachedMenuEntry {
+  readonly etag: string;
+  readonly snapshot: CachedMenuSnapshot;
+  readonly cachedAtMs?: number;
+}
 
 export function registerPublicCatalogRoutes(
   app: FastifyInstance,
@@ -37,6 +44,8 @@ export function registerPublicCatalogRoutes(
   redis?: RedisManager,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+  const inFlightMenus = new Map<string, Promise<CachedMenuEntry>>();
+  const localMenuL1 = new Map<string, CachedMenuEntry & { readonly cachedAtMs: number }>();
 
   typed.get(
     '/v1/public/venues/:slug',
@@ -143,6 +152,7 @@ export function registerPublicCatalogRoutes(
         querystring: MenuQuerySchema,
         response: {
           200: PublicMenuResponseSchema,
+          304: z.undefined(),
         },
       },
     },
@@ -157,24 +167,34 @@ export function registerPublicCatalogRoutes(
         maxSpice === undefined &&
         at === undefined;
 
+      const respondWithMenu = (entry: CachedMenuEntry) => {
+        reply.header('ETag', entry.etag);
+        reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+        if (request.headers['if-none-match'] === entry.etag) {
+          return reply.code(304).send(undefined);
+        }
+        return {
+          ...entry.snapshot,
+          generatedAt: evalAt.toISOString(),
+        };
+      };
+
       let menuCacheKey: string | null = null;
       if (cacheEligible) {
         const ver = await getPublicMenuVersion(redis, slug);
         menuCacheKey = `tf:pub:menu:${ver}:${slug}:${lang ?? 'default'}`;
-        const cachedMenu = await getPublicCacheJson<{
-          etag: string;
-          snapshot: Omit<PublicMenuResponse, 'generatedAt'>;
-        }>(redis, menuCacheKey);
+        const l1Hit = localMenuL1.get(menuCacheKey);
+        if (l1Hit !== undefined && Date.now() - l1Hit.cachedAtMs < 1000) {
+          return respondWithMenu(l1Hit);
+        }
+        const cachedMenu = await getPublicCacheJson<CachedMenuEntry>(redis, menuCacheKey);
         if (cachedMenu !== null) {
-          reply.header('ETag', cachedMenu.etag);
-          reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
-          if (request.headers['if-none-match'] === cachedMenu.etag) {
-            return reply.code(304).send();
-          }
-          return {
-            ...cachedMenu.snapshot,
-            generatedAt: evalAt.toISOString(),
-          };
+          localMenuL1.set(menuCacheKey, { ...cachedMenu, cachedAtMs: Date.now() });
+          return respondWithMenu(cachedMenu);
+        }
+        const pendingMenu = inFlightMenus.get(menuCacheKey);
+        if (pendingMenu !== undefined) {
+          return respondWithMenu(await pendingMenu);
         }
       }
 
@@ -188,7 +208,8 @@ export function registerPublicCatalogRoutes(
       const excludedSet = new Set(excludedList);
       const searchQ = q !== undefined ? q.trim().toLowerCase() : '';
 
-      const snapshot = await withSystemDb(pool, async (client) => {
+      const computeMenuEntry = async (): Promise<CachedMenuEntry> => {
+        const snapshot = await withSystemDb(pool, async (client) => {
         const venueRes = await client.query<{
           id: string;
           slug: string;
@@ -558,22 +579,27 @@ export function registerPublicCatalogRoutes(
           deals: activeDeals,
         };
       });
-
-      const etag = `W/"${sha256Hex(JSON.stringify(snapshot)).slice(0, 24)}"`;
-      if (menuCacheKey !== null) {
-        await setPublicCacheJson(redis, menuCacheKey, { etag, snapshot });
-      }
-      reply.header('ETag', etag);
-      reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
-
-      if (request.headers['if-none-match'] === etag) {
-        return reply.code(304).send();
-      }
-
-      return {
-        ...snapshot,
-        generatedAt: evalAt.toISOString(),
+        const etag = `W/"${sha256Hex(JSON.stringify(snapshot)).slice(0, 24)}"`;
+        return { etag, snapshot };
       };
+
+      if (menuCacheKey !== null) {
+        const loadPromise = computeMenuEntry().then(async (entry) => {
+          await setPublicCacheJson(redis, menuCacheKey, entry);
+          localMenuL1.set(menuCacheKey, { ...entry, cachedAtMs: Date.now() });
+          return entry;
+        });
+        inFlightMenus.set(menuCacheKey, loadPromise);
+        let loaded: CachedMenuEntry;
+        try {
+          loaded = await loadPromise;
+        } finally {
+          inFlightMenus.delete(menuCacheKey);
+        }
+        return respondWithMenu(loaded);
+      }
+
+      return respondWithMenu(await computeMenuEntry());
     },
   );
 }

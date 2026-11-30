@@ -91,6 +91,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
 
   const fastify = Fastify({
     logger: false,
+    trustProxy: ['127.0.0.1', '::1'],
     bodyLimit: 100 * 1024, // §12.2: JSON body <= 100 KB
     maxParamLength: 256,
     genReqId: (req) => {
