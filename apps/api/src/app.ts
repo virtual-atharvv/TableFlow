@@ -96,6 +96,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   fastify.addHook('onRequest', async (request, reply) => {
     request.correlationId = request.id;
     reply.header('x-correlation-id', request.correlationId);
+    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   });
 
   fastify.addHook('onResponse', async (request, reply) => {
@@ -188,6 +189,25 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
       return reply
         .code(400)
         .send(toProblemDetails(validationErr, request.url, request.correlationId));
+    }
+
+    const fastifyErr = error as { statusCode?: number; message?: string };
+    if (
+      typeof fastifyErr.statusCode === 'number' &&
+      fastifyErr.statusCode >= 400 &&
+      fastifyErr.statusCode < 500
+    ) {
+      const clientErr = new AppError({
+        code: ErrorCode.VALIDATION_ERROR,
+        httpStatus: fastifyErr.statusCode,
+        message:
+          fastifyErr.statusCode === 413
+            ? 'Request payload exceeds maximum allowed size'
+            : (fastifyErr.message ?? 'Invalid request'),
+      });
+      return reply
+        .code(fastifyErr.statusCode)
+        .send(toProblemDetails(clientErr, request.url, request.correlationId));
     }
 
     logger.error(
