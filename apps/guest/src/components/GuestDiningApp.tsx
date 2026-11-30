@@ -509,8 +509,19 @@ export function GuestDiningApp({
     if (activeGameRoomId === null || socketRef.current === null) {
       return;
     }
-    socketRef.current.emit('room:join', `game:${activeGameRoomId}`);
-  }, [activeGameRoomId]);
+    const sock = socketRef.current;
+    sock.emit('room:join', `game:${activeGameRoomId}`);
+    if (activeGameRoom?.status !== 'active' || activeGameRoom.mode === 'solo') {
+      return;
+    }
+    sock.emit('game:heartbeat', { roomId: activeGameRoomId });
+    const heartbeatTimer = setInterval(() => {
+      sock.emit('game:heartbeat', { roomId: activeGameRoomId });
+    }, 5000);
+    return () => {
+      clearInterval(heartbeatTimer);
+    };
+  }, [activeGameRoomId, activeGameRoom?.status, activeGameRoom?.mode]);
 
   const toggleAllergenExclusion = async (code: string) => {
     const next = excludedAllergens.includes(code)
@@ -1294,6 +1305,7 @@ export function GuestDiningApp({
           rooms={gameRooms}
           activeRoom={activeGameRoom}
           leaderboard={leaderboard}
+          myParticipantId={sessionState?.participantId ?? null}
           onClose={() => {
             setEngageOpen(false);
           }}

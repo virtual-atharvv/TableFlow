@@ -8,6 +8,7 @@ import {
   getPermissionsForRole,
   parseRoom,
   RoleSchema,
+  UuidSchema,
   type ApiEnv,
   type DeviceActor,
   type GuestActor,
@@ -18,11 +19,13 @@ import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
 import type { MetricsRegistry } from '../lib/metrics.js';
 import { verifyGuestToken } from '../lib/qr.js';
 import type { RedisManager } from '../lib/redis.js';
+import { markPlayerDisconnected, markPlayerPresent } from './game-presence.js';
 
 type SocketActor = StaffActor | DeviceActor | GuestActor;
 
 interface SocketData {
   actor?: SocketActor;
+  joinedGameRooms?: Set<string>;
 }
 
 export interface RealtimeGatewayDeps {
@@ -273,12 +276,59 @@ export async function createRealtimeGateway(
         }
 
         await socket.join(room);
+        if (parsed.kind === 'game' && data.actor.kind === 'guest') {
+          if (data.joinedGameRooms === undefined) {
+            data.joinedGameRooms = new Set<string>();
+          }
+          data.joinedGameRooms.add(parsed.gameRoomId);
+          await markPlayerPresent(deps.pool, deps.redisManager, {
+            roomId: parsed.gameRoomId,
+            participantId: data.actor.participantId,
+            forfeitMs: deps.env.GAME_FORFEIT_MS,
+            socketId: socket.id,
+          }).catch(() => undefined);
+        }
         ack?.({ ok: true });
       },
     );
 
+    socket.on('game:heartbeat', (payload: unknown) => {
+      if (data.actor?.kind !== 'guest') {
+        return;
+      }
+      const rawRoomId =
+        typeof payload === 'object' && payload !== null && 'roomId' in payload
+          ? (payload as { roomId: unknown }).roomId
+          : null;
+      const parsedId = UuidSchema.safeParse(rawRoomId);
+      if (!parsedId.success) {
+        return;
+      }
+      if (data.joinedGameRooms === undefined) {
+        data.joinedGameRooms = new Set<string>();
+      }
+      data.joinedGameRooms.add(parsedId.data);
+      void markPlayerPresent(deps.pool, deps.redisManager, {
+        roomId: parsedId.data,
+        participantId: data.actor.participantId,
+        forfeitMs: deps.env.GAME_FORFEIT_MS,
+        socketId: socket.id,
+      }).catch(() => undefined);
+    });
+
     socket.on('disconnect', () => {
       deps.metrics.setWsConnectionsActive(io.engine.clientsCount);
+      if (data.actor?.kind === 'guest' && data.joinedGameRooms !== undefined) {
+        const participantId = data.actor.participantId;
+        for (const roomId of data.joinedGameRooms) {
+          void markPlayerDisconnected(deps.pool, deps.redisManager, {
+            roomId,
+            participantId,
+            forfeitMs: deps.env.GAME_FORFEIT_MS,
+            socketId: socket.id,
+          }).catch(() => undefined);
+        }
+      }
     });
   });
 

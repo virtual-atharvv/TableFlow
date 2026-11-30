@@ -37,13 +37,16 @@ import {
 } from '@tableflow/games';
 import { decryptField, encryptField, sha256Hex } from '../lib/crypto.js';
 import type { RateLimiter } from '../lib/rate-limit.js';
+import type { RedisManager } from '../lib/redis.js';
 import { requireGuest, requireStaff } from '../plugins/auth.js';
+import { markPlayerPresent } from '../realtime/game-presence.js';
 import { syncAndLoadBill } from './billing-sync.js';
 
 export interface EngagementRoutesDeps {
   readonly pool: pg.Pool;
   readonly env: ApiEnv;
   readonly rateLimiter: RateLimiter;
+  readonly redis: RedisManager;
 }
 
 async function resolveVenueIdForStaff(
@@ -210,11 +213,14 @@ async function buildGameRoomView(
     venue_id: string;
     game_type: GameType;
     status: string;
+    finish_reason: 'normal' | 'forfeit' | 'abandoned' | null;
+    disconnect_deadline_at: Date | null;
+    valid_move_count: number;
     mode: GameMode;
     seed: number;
     state_snapshot: AnyGameState;
   }>(
-    `SELECT id, venue_id, game_type, status, mode, seed, state_snapshot
+    `SELECT id, venue_id, game_type, status, finish_reason, disconnect_deadline_at, valid_move_count, mode, seed, state_snapshot
      FROM game_rooms WHERE id = $1`,
     [roomId],
   );
@@ -232,8 +238,10 @@ async function buildGameRoomView(
     table_id: string;
     score: number;
     result: string | null;
+    disconnected_at: Date | null;
+    disconnect_deadline_at: Date | null;
   }>(
-    `SELECT participant_id, table_id, score, result
+    `SELECT participant_id, table_id, score, result, disconnected_at, disconnect_deadline_at
      FROM game_players WHERE room_id = $1 ORDER BY id ASC`,
     [roomId],
   );
@@ -243,6 +251,10 @@ async function buildGameRoomView(
     venueId: room.venue_id,
     gameType: room.game_type,
     status: room.status,
+    finishReason: room.finish_reason,
+    disconnectDeadlineAt:
+      room.disconnect_deadline_at !== null ? room.disconnect_deadline_at.toISOString() : null,
+    validMoveCount: room.valid_move_count,
     mode: room.mode,
     seed: room.seed,
     players: playersRes.rows.map((p) => ({
@@ -250,6 +262,9 @@ async function buildGameRoomView(
       tableId: p.table_id,
       score: p.score,
       result: p.result,
+      disconnectedAt: p.disconnected_at !== null ? p.disconnected_at.toISOString() : null,
+      disconnectDeadlineAt:
+        p.disconnect_deadline_at !== null ? p.disconnect_deadline_at.toISOString() : null,
     })),
     state: sanitizeGameStateForClient(room.state_snapshot) as Record<string, unknown>,
     ...(pointsAwarded !== undefined ? { pointsAwarded } : {}),
@@ -945,7 +960,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
     },
     async (request) => {
       const guest = requireGuest(request);
-      return withTenantDb(deps.pool, guest.tenantId, async (client) => {
+      const joinOutcome = await withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const roomRes = await client.query<{
           id: string;
           venue_id: string;
@@ -967,7 +982,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
         );
         const alreadyIn = playersRes.rows.some((p) => p.participant_id === guest.participantId);
         if (alreadyIn) {
-          return buildGameRoomView(client, room.id);
+          return { view: await buildGameRoomView(client, room.id), nextPlayerIds: [guest.participantId], active: room.status === 'active' };
         }
 
         if (room.status !== 'lobby') {
@@ -1016,12 +1031,28 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
             guest.tenantId,
             guest.venueId,
             `game:${room.id}`,
-            JSON.stringify({ roomId: room.id, turn: 0 }),
+            JSON.stringify({ roomId: room.id, turn: 0, event: 'started' }),
           ],
         );
 
-        return buildGameRoomView(client, room.id);
+        const view = await buildGameRoomView(client, room.id);
+        return { view, nextPlayerIds, active: true };
       });
+
+      if (joinOutcome.active) {
+        await Promise.all(
+          joinOutcome.nextPlayerIds.map((pid) =>
+            markPlayerPresent(deps.pool, deps.redis, {
+              roomId: joinOutcome.view.id,
+              participantId: pid,
+              forfeitMs: deps.env.GAME_FORFEIT_MS,
+              graceTtlMs: deps.env.GAME_FORFEIT_MS,
+            }).catch(() => false),
+          ),
+        );
+      }
+
+      return joinOutcome.view;
     },
   );
 
@@ -1038,7 +1069,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
     },
     async (request) => {
       const guest = requireGuest(request);
-      return withTenantDb(deps.pool, guest.tenantId, async (client) => {
+      const initial = await withTenantDb(deps.pool, guest.tenantId, async (client) => {
         const view = await buildGameRoomView(client, request.params.roomId);
         if (view.venueId !== guest.venueId) {
           throw new AppError({
@@ -1060,8 +1091,22 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
             message: 'This game room is restricted to its participants or table',
           });
         }
-        return view;
+        return { view, isParticipant };
       });
+
+      if (initial.isParticipant && initial.view.status === 'active' && initial.view.mode !== 'solo') {
+        const cleared = await markPlayerPresent(deps.pool, deps.redis, {
+          roomId: initial.view.id,
+          participantId: guest.participantId,
+          forfeitMs: deps.env.GAME_FORFEIT_MS,
+        }).catch(() => false);
+        if (cleared) {
+          return withTenantDb(deps.pool, guest.tenantId, (client) =>
+            buildGameRoomView(client, request.params.roomId),
+          );
+        }
+      }
+      return initial.view;
     },
   );
 
@@ -1119,8 +1164,12 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
             message: 'You are not a participant in this game room',
           });
         }
-        if (room.status === 'finished') {
-          throw new AppError({ code: ErrorCode.CONFLICT_STATE_TRANSITION, httpStatus: 409, message: 'Game finished' });
+        if (room.status === 'finished' || room.status === 'abandoned') {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: room.status === 'abandoned' ? 'Game abandoned' : 'Game finished',
+          });
         }
 
         const engine = getGameEngine(room.game_type);
@@ -1145,9 +1194,12 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
           `UPDATE game_rooms
            SET state_snapshot = $2::jsonb,
                status = $3,
+               finish_reason = $4,
+               disconnect_deadline_at = CASE WHEN $3 = 'finished' THEN NULL ELSE disconnect_deadline_at END,
+               valid_move_count = valid_move_count + 1,
                updated_at = NOW()
            WHERE id = $1`,
-          [room.id, JSON.stringify(res.state), finished ? 'finished' : 'active'],
+          [room.id, JSON.stringify(res.state), finished ? 'finished' : 'active', finished ? 'normal' : null],
         );
 
         for (const [pid, score] of Object.entries(scores)) {
@@ -1215,7 +1267,7 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
             if (accId !== undefined) {
               const capRes = await client.query<{ cnt: number }>(
                 `SELECT COUNT(*)::int AS cnt FROM loyalty_ledger
-                 WHERE account_id = $1 AND reason = 'game_win' AND created_at > NOW() - INTERVAL '1 day'`,
+                 WHERE account_id = $1 AND reason IN ('game_win', 'game_forfeit_win') AND created_at > NOW() - INTERVAL '1 day'`,
                 [accId],
               );
               if ((capRes.rows[0]?.cnt ?? 0) < 3) {
@@ -1249,7 +1301,12 @@ export function registerEngagementRoutes(app: FastifyInstance, deps: EngagementR
               guest.tenantId,
               guest.venueId,
               `game:${room.id}`,
-              JSON.stringify({ roomId: room.id, winnerParticipantId: winnerId }),
+              JSON.stringify({
+                roomId: room.id,
+                winnerParticipantId: winnerId,
+                reason: 'normal',
+                pointsAwarded,
+              }),
             ],
           );
         }

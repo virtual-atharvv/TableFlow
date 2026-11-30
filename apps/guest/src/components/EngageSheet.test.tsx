@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   GameRoomView,
@@ -11,6 +11,7 @@ import { EngageSheet } from './EngageSheet.js';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -283,5 +284,119 @@ describe('EngageSheet Wi-Fi, Loyalty & Games tabs', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Black Pepper' }));
     expect(onMakeMove).toHaveBeenCalledWith('room-triv', { optionIndex: 0 });
+  });
+
+  it('shows live "Opponent disconnected, 0:23" countdown and forfeit/abandoned outcome banners', () => {
+    vi.useFakeTimers();
+    const baseNow = new Date('2026-11-30T10:00:00.000Z').getTime();
+    vi.setSystemTime(baseNow);
+    const deadlineIso = new Date(baseNow + 23_000).toISOString();
+
+    const activeDisconnectRoom: GameRoomView = {
+      id: 'room-dc',
+      venueId: 'v-1',
+      seed: 9,
+      gameType: 'tictactoe',
+      mode: 'cross_table',
+      status: 'active',
+      finishReason: null,
+      disconnectDeadlineAt: deadlineIso,
+      validMoveCount: 2,
+      state: { board: ['X', 'O', null, null, null, null, null, null, null] },
+      players: [
+        { participantId: 'p-me', tableId: 't-1', score: 0, result: null, disconnectedAt: null, disconnectDeadlineAt: null },
+        {
+          participantId: 'p-opp',
+          tableId: 't-2',
+          score: 0,
+          result: null,
+          disconnectedAt: new Date(baseNow - 7000).toISOString(),
+          disconnectDeadlineAt: deadlineIso,
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[]}
+        activeRoom={activeDisconnectRoom}
+        leaderboard={[]}
+        myParticipantId="p-me"
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Games' }));
+    expect(screen.getByText(/Opponent disconnected, 0:23/)).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText(/Opponent disconnected, 0:22/)).toBeTruthy();
+
+    rerender(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[]}
+        activeRoom={{
+          ...activeDisconnectRoom,
+          status: 'finished',
+          finishReason: 'forfeit',
+          disconnectDeadlineAt: null,
+          pointsAwarded: 30,
+          players: [
+            { participantId: 'p-me', tableId: 't-1', score: 0, result: 'win' },
+            { participantId: 'p-opp', tableId: 't-2', score: 0, result: 'forfeit' },
+          ],
+        }}
+        leaderboard={[]}
+        myParticipantId="p-me"
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/Opponent forfeited — You win! \(\+30 pts\)/)).toBeTruthy();
+
+    rerender(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[]}
+        activeRoom={{
+          ...activeDisconnectRoom,
+          status: 'abandoned',
+          finishReason: 'abandoned',
+          disconnectDeadlineAt: null,
+          players: [
+            { participantId: 'p-me', tableId: 't-1', score: 0, result: 'abandoned' },
+            { participantId: 'p-opp', tableId: 't-2', score: 0, result: 'abandoned' },
+          ],
+        }}
+        leaderboard={[]}
+        myParticipantId="p-me"
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/Match abandoned — all players disconnected/i)).toBeTruthy();
   });
 });

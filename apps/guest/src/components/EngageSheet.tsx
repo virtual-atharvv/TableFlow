@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   type GameMode,
   type GameRoomView,
@@ -12,12 +12,24 @@ import {
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 
+function formatCountdownClock(deadlineIso: string, nowMs: number): string {
+  const deadlineMs = Date.parse(deadlineIso);
+  if (!Number.isFinite(deadlineMs)) {
+    return '0:00';
+  }
+  const secsTotal = Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
+  const mins = Math.floor(secsTotal / 60);
+  const secs = String(secsTotal % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
 interface EngageSheetProps {
   readonly wifi: GuestWifiView | null;
   readonly loyalty: GuestLoyaltySummary | null;
   readonly rooms: readonly GameRoomView[];
   readonly activeRoom: GameRoomView | null;
   readonly leaderboard: readonly LeaderboardEntry[];
+  readonly myParticipantId?: string | null;
   readonly onClose: () => void;
   readonly onRefreshWifi: () => Promise<void>;
   readonly onOptInLoyalty: (email: string) => Promise<void>;
@@ -33,6 +45,7 @@ export function EngageSheet({
   rooms,
   activeRoom,
   leaderboard,
+  myParticipantId = null,
   onClose,
   onRefreshWifi,
   onOptInLoyalty,
@@ -47,6 +60,32 @@ export function EngageSheet({
   const [emailInput, setEmailInput] = useState('');
   const [redeemMsg, setRedeemMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const opponentDeadlineIso =
+    activeRoom !== null && activeRoom.status === 'active'
+      ? (activeRoom.players.find(
+          (p) =>
+            (myParticipantId === null || p.participantId !== myParticipantId) &&
+            p.disconnectDeadlineAt !== undefined &&
+            p.disconnectDeadlineAt !== null,
+        )?.disconnectDeadlineAt ??
+        activeRoom.disconnectDeadlineAt ??
+        null)
+      : null;
+
+  useEffect(() => {
+    if (opponentDeadlineIso === null) {
+      return;
+    }
+    setNowMs(Date.now());
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, [opponentDeadlineIso]);
 
   const handleCopyWifi = async (pwd: string) => {
     try {
@@ -296,6 +335,61 @@ export function EngageSheet({
               </Button>
             </div>
 
+            {activeRoom !== null && opponentDeadlineIso !== null ? (
+              <div
+                role="status"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#fef3c7',
+                  color: '#92400e',
+                  fontWeight: 600,
+                }}
+              >
+                Opponent disconnected, {formatCountdownClock(opponentDeadlineIso, nowMs)}
+              </div>
+            ) : null}
+
+            {activeRoom !== null &&
+            (activeRoom.status === 'abandoned' || activeRoom.finishReason === 'abandoned') ? (
+              <div
+                role="status"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#f1f5f9',
+                  color: '#334155',
+                  fontWeight: 600,
+                }}
+              >
+                Match abandoned — all players disconnected (no rewards)
+              </div>
+            ) : activeRoom !== null &&
+              activeRoom.status === 'finished' &&
+              activeRoom.finishReason === 'forfeit' ? (
+              <div
+                role="status"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#dcfce7',
+                  color: '#166534',
+                  fontWeight: 600,
+                }}
+              >
+                {myParticipantId !== null &&
+                activeRoom.players.some(
+                  (p) => p.participantId === myParticipantId && p.result === 'win',
+                )
+                  ? `Opponent forfeited — You win!${
+                      activeRoom.pointsAwarded !== undefined && activeRoom.pointsAwarded > 0
+                        ? ` (+${activeRoom.pointsAwarded} pts)`
+                        : ''
+                    }`
+                  : 'Forfeit — match finished'}
+              </div>
+            ) : null}
+
             {activeRoom !== null && activeRoom.gameType === 'tictactoe' ? (
               <div style={{ display: 'grid', gap: '8px' }}>
                 <strong>
@@ -309,7 +403,11 @@ export function EngageSheet({
                     <Button
                       key={idx}
                       variant="secondary"
-                      disabled={cell !== null || activeRoom.status === 'finished'}
+                      disabled={
+                        cell !== null ||
+                        activeRoom.status === 'finished' ||
+                        activeRoom.status === 'abandoned'
+                      }
                       onClick={() => {
                         void onMakeMove(activeRoom.id, { cell: idx });
                       }}
@@ -340,7 +438,9 @@ export function EngageSheet({
                         <Button
                           key={opt}
                           variant="secondary"
-                          disabled={activeRoom.status === 'finished'}
+                          disabled={
+                            activeRoom.status === 'finished' || activeRoom.status === 'abandoned'
+                          }
                           onClick={() => {
                             void onMakeMove(activeRoom.id, { optionIndex: idx });
                           }}

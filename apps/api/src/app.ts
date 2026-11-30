@@ -29,6 +29,7 @@ import { RedisManager } from './lib/redis.js';
 import { registerAuthHooks, type RouteAuthRecord } from './plugins/auth.js';
 import { registerIdempotencyHooks } from './plugins/idempotency.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
+import { GamePresenceSweeper } from './realtime/game-presence.js';
 import { OutboxPublisher } from './realtime/outbox-publisher.js';
 import { registerAdminAuditRoutes } from './routes/admin-audit.js';
 import { registerAdminCatalogRoutes } from './routes/admin-catalog.js';
@@ -52,6 +53,7 @@ export interface BuiltApp {
   readonly fastify: FastifyInstance;
   readonly io: SocketIOServer;
   readonly outboxPublisher: OutboxPublisher;
+  readonly gameSweeper: GamePresenceSweeper;
   readonly pool: pg.Pool;
   readonly redis: RedisManager;
   readonly rateLimiter: RateLimiter;
@@ -268,7 +270,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerServiceRequestRoutes(fastify, pool);
   registerBillingRoutes(fastify, { pool, env, paymentRegistry, rateLimiter });
   registerReceiptsReviewRoutes(fastify, { pool, env, emailProvider });
-  registerEngagementRoutes(fastify, { pool, env, rateLimiter });
+  registerEngagementRoutes(fastify, { pool, env, rateLimiter, redis });
   registerSyncRoutes(fastify, pool);
 
   const { io, closeAdapter } = await createRealtimeGateway({
@@ -284,14 +286,26 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     databaseUrl: env.DATABASE_URL,
     directDatabaseUrl: env.DIRECT_DATABASE_URL,
   });
+  const gameSweeper = new GamePresenceSweeper(
+    pool,
+    redis,
+    {
+      forfeitMs: env.GAME_FORFEIT_MS,
+      minMovesForReward: env.GAME_FORFEIT_MIN_MOVES,
+      pairCooldownSeconds: env.GAME_FORFEIT_PAIR_COOLDOWN_S,
+    },
+    logger,
+  );
   if (options.skipRealtime !== true) {
     outboxPublisher.start();
+    gameSweeper.start();
   }
 
   return {
     fastify,
     io,
     outboxPublisher,
+    gameSweeper,
     pool,
     redis,
     rateLimiter,
@@ -300,6 +314,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     emailProvider,
     routeAuthRegistry,
     async close() {
+      await gameSweeper.stop();
       await outboxPublisher.stop();
       await io.close();
       await closeAdapter();
