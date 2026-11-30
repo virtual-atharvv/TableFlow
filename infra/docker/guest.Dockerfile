@@ -12,6 +12,8 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm --filter @tableflow/guest... build
+RUN chown -R node:node /app
 
+USER node
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@tableflow/guest", "start"]

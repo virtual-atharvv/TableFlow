@@ -1,0 +1,14 @@
+.git
+.agents
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/.turbo
+apps/e2e/test-results
+apps/e2e/playwright-report
+docs/verification/host-run
+.env
+.env.*
+!.env.production.example

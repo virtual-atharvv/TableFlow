@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: tableflow
       POSTGRES_DB: tableflow
     ports:
-      - '5432:5432'
+      - '${HOST_POSTGRES_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +21,7 @@ services:
     container_name: tableflow-redis
     command: ['redis-server', '--appendonly', 'yes']
     ports:
-      - '6379:6379'
+      - '${HOST_REDIS_PORT:-6379}:6379'
     volumes:
       - redisdata:/data
     healthcheck:
@@ -31,7 +31,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    image: cgr.dev/chainguard/minio:latest
     container_name: tableflow-minio
     command: server /data --console-address ":9001"
     environment:

@@ -15,5 +15,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @tableflow/db db:generate
 RUN pnpm --filter @tableflow/worker... build
+RUN chown -R node:node /app
 
+USER node
 CMD ["node", "apps/worker/dist/index.js"]

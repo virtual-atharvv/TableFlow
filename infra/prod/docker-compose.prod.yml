@@ -53,7 +53,7 @@ services:
       timeout: 5s
       retries: 3
     ports:
-      - '4000:4000'
+      - '4000-4001:4000'
     deploy:
       replicas: 2
       resources:
@@ -103,7 +103,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - '5173:80'
+      - '5173:8080'
 
 volumes:
   pgdata:
