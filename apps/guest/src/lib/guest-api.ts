@@ -496,3 +496,58 @@ export async function fetchGuestLeaderboard(
 ): Promise<{ readonly entries: readonly LeaderboardEntry[] }> {
   return apiFetch('/v1/guest/games/leaderboard', { token });
 }
+
+export interface GuestPrivacyExportData {
+  readonly exportedAt: string;
+  readonly participant: {
+    readonly id: string;
+    readonly sessionId: string;
+    readonly displayName: string;
+    readonly excludedAllergens: readonly string[];
+    readonly joinedAt: string;
+    readonly guestProfileId: string | null;
+  };
+  readonly profile: {
+    readonly id: string;
+    readonly email: string | null;
+    readonly phone: string | null;
+    readonly marketingConsent: boolean;
+    readonly locale: string;
+    readonly verifiedAt: string | null;
+  } | null;
+  readonly loyalty: {
+    readonly pointsBalance: number;
+    readonly lifetimePoints: number;
+    readonly tier: string;
+  } | null;
+  readonly orders: ReadonlyArray<{
+    readonly id: string;
+    readonly number: string;
+    readonly status: string;
+    readonly subtotalMinor: number;
+    readonly placedAt: string;
+  }>;
+  readonly reviews: ReadonlyArray<{
+    readonly id: string;
+    readonly rating: number;
+    readonly comment: string | null;
+    readonly createdAt: string;
+  }>;
+}
+
+export async function fetchGuestPrivacyExport(token: string): Promise<GuestPrivacyExportData> {
+  return apiFetch<GuestPrivacyExportData>('/v1/guest/privacy/export', { token });
+}
+
+export async function eraseGuestPrivacyData(token: string): Promise<{
+  readonly erased: true;
+  readonly participantId: string;
+  readonly anonymizedProfileId: string | null;
+  readonly clearedReceiptEmails: number;
+}> {
+  return apiFetch('/v1/guest/privacy/erase', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({}),
+  });
+}

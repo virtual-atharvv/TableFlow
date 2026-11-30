@@ -4,9 +4,11 @@ import {
   claimGuestBillLine,
   createGuestGameRoom,
   createHostJoinRequest,
+  eraseGuestPrivacyData,
   fetchGuestBill,
   fetchGuestGameRoom,
   fetchGuestLeaderboard,
+  fetchGuestPrivacyExport,
   fetchGuestReceiptStatus,
   fetchGuestRewards,
   fetchGuestWifi,
@@ -90,6 +92,8 @@ describe('guest-api catalog cache bypass, error handling & endpoint wrappers', (
     await joinGuestGameRoom('tok-123', 'room-1');
     await makeGuestGameMove('tok-123', 'room-1', { cell: 0 });
     await fetchGuestLeaderboard('tok-123');
+    await fetchGuestPrivacyExport('tok-123');
+    await eraseGuestPrivacyData('tok-123');
 
     // Error JSON vs non-JSON error body branches
     fetchMock.mockResolvedValueOnce(

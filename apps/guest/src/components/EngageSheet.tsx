@@ -11,6 +11,7 @@ import {
   type LeaderboardEntry,
 } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
+import type { GuestPrivacyExportData } from '../lib/guest-api.js';
 
 function formatCountdownClock(deadlineIso: string, nowMs: number): string {
   const deadlineMs = Date.parse(deadlineIso);
@@ -37,6 +38,8 @@ interface EngageSheetProps {
   readonly onStartGame: (gameType: GameType, mode: GameMode) => Promise<void>;
   readonly onJoinGame: (roomId: string) => Promise<void>;
   readonly onMakeMove: (roomId: string, move: Record<string, unknown>) => Promise<void>;
+  readonly onExportPrivacyData?: () => Promise<GuestPrivacyExportData>;
+  readonly onErasePrivacyData?: () => Promise<void>;
 }
 
 export function EngageSheet({
@@ -53,12 +56,15 @@ export function EngageSheet({
   onStartGame,
   onJoinGame,
   onMakeMove,
+  onExportPrivacyData,
+  onErasePrivacyData,
 }: EngageSheetProps) {
   const [tab, setTab] = useState<'wifi' | 'rewards' | 'games'>('wifi');
   const [showPass, setShowPass] = useState(false);
   const [copiedPass, setCopiedPass] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [redeemMsg, setRedeemMsg] = useState<string | null>(null);
+  const [privacyStatus, setPrivacyStatus] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -301,6 +307,53 @@ export function EngageSheet({
                 </div>
               </>
             )}
+
+            {onExportPrivacyData !== undefined || onErasePrivacyData !== undefined ? (
+              <div style={{ borderTop: '1px solid var(--tf-color-border)', paddingTop: '10px', display: 'grid', gap: '8px' }}>
+                <strong style={{ fontSize: '0.85rem' }}>Privacy &amp; Data Controls</strong>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {onExportPrivacyData !== undefined ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        void onExportPrivacyData()
+                          .then((d) => {
+                            setPrivacyStatus(
+                              `Exported ${d.orders.length} order(s) for ${d.participant.displayName}.`,
+                            );
+                          })
+                          .catch((err: unknown) => {
+                            setErrMsg(err instanceof Error ? err.message : 'Unable to export data');
+                          });
+                      }}
+                    >
+                      Download My Data
+                    </Button>
+                  ) : null}
+                  {onErasePrivacyData !== undefined ? (
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        void onErasePrivacyData()
+                          .then(() => {
+                            setPrivacyStatus('Personal data anonymized cleanly.');
+                          })
+                          .catch((err: unknown) => {
+                            setErrMsg(err instanceof Error ? err.message : 'Unable to erase data');
+                          });
+                      }}
+                    >
+                      Erase Personal Data
+                    </Button>
+                  ) : null}
+                </div>
+                {privacyStatus !== null ? (
+                  <div role="status" style={{ fontSize: '0.8rem', color: '#166534' }}>
+                    {privacyStatus}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </section>
         ) : null}
 

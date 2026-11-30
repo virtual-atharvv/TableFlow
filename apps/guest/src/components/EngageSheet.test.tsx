@@ -399,4 +399,49 @@ describe('EngageSheet Wi-Fi, Loyalty & Games tabs', () => {
     );
     expect(screen.getByText(/Match abandoned — all players disconnected/i)).toBeTruthy();
   });
+
+  it('supports guest privacy export and erasure controls in Rewards tab', async () => {
+    const onExportPrivacyData = vi.fn(async () => ({
+      exportedAt: '2026-11-30T10:00:00.000Z',
+      participant: {
+        id: 'p-1',
+        sessionId: 's-1',
+        displayName: 'Priya',
+        excludedAllergens: [],
+        joinedAt: '2026-11-30T09:00:00.000Z',
+        guestProfileId: null,
+      },
+      profile: null,
+      loyalty: null,
+      orders: [],
+      reviews: [],
+    }));
+    const onErasePrivacyData = vi.fn(async () => undefined);
+
+    render(
+      <EngageSheet
+        wifi={unlockedWifi}
+        loyalty={loyaltyLinked}
+        rooms={[]}
+        activeRoom={null}
+        leaderboard={[]}
+        onClose={vi.fn()}
+        onRefreshWifi={vi.fn(async () => undefined)}
+        onOptInLoyalty={vi.fn(async () => undefined)}
+        onRedeemReward={vi.fn()}
+        onStartGame={vi.fn(async () => undefined)}
+        onJoinGame={vi.fn(async () => undefined)}
+        onMakeMove={vi.fn(async () => undefined)}
+        onExportPrivacyData={onExportPrivacyData}
+        onErasePrivacyData={onErasePrivacyData}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rewards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download My Data' }));
+    expect(await screen.findByText(/Exported 0 order\(s\) for Priya/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Erase Personal Data' }));
+    expect(await screen.findByText(/Personal data anonymized cleanly/)).toBeTruthy();
+  });
 });

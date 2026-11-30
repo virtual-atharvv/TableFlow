@@ -32,10 +32,12 @@ import {
   createGuestGameRoom,
   createGuestPaymentIntent,
   createHostJoinRequest,
+  eraseGuestPrivacyData,
   fetchGuestBill,
   fetchGuestCartState,
   fetchGuestGameRoom,
   fetchGuestLeaderboard,
+  fetchGuestPrivacyExport,
   fetchGuestReceiptStatus,
   fetchGuestRewards,
   fetchGuestSessionSnapshot,
@@ -1338,6 +1340,11 @@ export function GuestDiningApp({
             if (rm.status === 'finished') {
               await hydrateEngage(guestToken);
             }
+          }}
+          onExportPrivacyData={() => fetchGuestPrivacyExport(guestToken)}
+          onErasePrivacyData={async () => {
+            await eraseGuestPrivacyData(guestToken);
+            await hydrateEngage(guestToken);
           }}
         />
       ) : null}
