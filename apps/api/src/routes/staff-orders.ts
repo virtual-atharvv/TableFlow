@@ -12,17 +12,20 @@ import {
   evaluateStationRouting,
   formatOrderNumber,
   hasPermission,
+  OrderFireCourseSchema,
   OrderItemStatusSchema,
   OrderItemVoidSchema,
   OrderStatusSchema,
   Permission,
   resolveTranslation,
+  SessionAbandonSchema,
   StaffAssistedOrderCreateSchema,
   StaffOrderConfirmSchema,
   StaffOrderRejectSchema,
   StaffOrdersQuerySchema,
   StaffOrderViewSchema,
   TableMergeSchema,
+  TableSessionStatusSchema,
   TableStatusSchema,
   TableStatusUpdateSchema,
   TableTransferSchema,
@@ -40,7 +43,9 @@ import {
   type TableStatus,
 } from '@tableflow/shared';
 import { withTenantDb } from '@tableflow/db';
+import { createStationPrinterAdapter, type PrinterAdapter } from '../lib/printer.js';
 import { requireActor, requireStaff } from '../plugins/auth.js';
+import { syncAndLoadBill } from './billing-sync.js';
 
 function generateFourCharCode(): string {
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -78,33 +83,34 @@ async function resolveVenueScope(
   return first;
 }
 
-async function confirmAndFireOrder(
+async function firePendingOrderItems(
   client: pg.PoolClient,
   params: {
     readonly tenantId: string;
     readonly venueId: string;
     readonly sessionId: string;
     readonly orderId: string;
-    readonly actorUserId: string | null;
-    readonly ip: string;
+    readonly holdCourses?: ReadonlyArray<number> | undefined;
+    readonly onlyCourse?: number | undefined;
     readonly stationOverrides?: ReadonlyArray<{ orderItemId: string; stationId: string }> | undefined;
+    readonly printerAdapter?: PrinterAdapter | undefined;
   },
 ): Promise<{
-  readonly status: 'confirmed' | 'in_progress';
   readonly firedItemCount: number;
   readonly stationIds: readonly string[];
 }> {
   const overrideMap = new Map(
     (params.stationOverrides ?? []).map((o) => [o.orderItemId, o.stationId]),
   );
+  const holdSet = new Set(params.holdCourses ?? []);
 
-  const [rulesRes, stationsRes, oiRes] = await Promise.all([
+  const [rulesRes, stationsRes, oiRes, orderMetaRes] = await Promise.all([
     client.query<{ id: string; match: RoutingRuleMatch; station_id: string; priority: number }>(
       `SELECT id, match, station_id, priority FROM routing_rules WHERE venue_id = $1 ORDER BY priority ASC`,
       [params.venueId],
     ),
-    client.query<{ id: string; name: string }>(
-      `SELECT id, name FROM stations WHERE venue_id = $1 ORDER BY sort ASC`,
+    client.query<{ id: string; name: string; print_target: string | null }>(
+      `SELECT id, name, print_target FROM stations WHERE venue_id = $1 ORDER BY sort ASC`,
       [params.venueId],
     ),
     client.query<{
@@ -112,11 +118,14 @@ async function confirmAndFireOrder(
       item_id: string;
       category_id: string;
       course: number;
+      qty: number;
+      name_snapshot: string;
+      notes: string | null;
       badges: string[];
       default_station_id: string | null;
       status: string;
     }>(
-      `SELECT oi.id, oi.item_id, mi.category_id, oi.course, mi.badges,
+      `SELECT oi.id, oi.item_id, mi.category_id, oi.course, oi.qty, oi.name_snapshot, oi.notes, mi.badges,
               COALESCE(oi.station_id, mi.station_id) AS default_station_id, oi.status
        FROM order_items oi
        JOIN menu_items mi ON mi.id = oi.item_id
@@ -124,10 +133,19 @@ async function confirmAndFireOrder(
        ORDER BY oi.created_at ASC, oi.id ASC`,
       [params.orderId],
     ),
+    client.query<{ number: string; table_label: string }>(
+      `SELECT o.number, t.label AS table_label
+       FROM orders o
+       JOIN table_sessions s ON s.id = o.session_id
+       JOIN tables t ON t.id = s.table_id
+       WHERE o.id = $1 LIMIT 1`,
+      [params.orderId],
+    ),
   ]);
 
   const expoStation =
     stationsRes.rows.find((s) => s.name.toLowerCase() === 'expo') ?? stationsRes.rows[0] ?? null;
+  const stationById = new Map(stationsRes.rows.map((s) => [s.id, s]));
   const rules: RoutingRuleSpec[] = rulesRes.rows.map((r) => ({
     id: r.id,
     stationId: r.station_id,
@@ -136,10 +154,20 @@ async function confirmAndFireOrder(
   }));
 
   const firedStations = new Set<string>();
+  const stationPrintItems = new Map<
+    string,
+    Array<{ name: string; qty: number; course: number; notes: string | null }>
+  >();
   let firedItemCount = 0;
 
   for (const oi of oiRes.rows) {
     if (oi.status !== 'pending') {
+      continue;
+    }
+    if (params.onlyCourse !== undefined && oi.course !== params.onlyCourse) {
+      continue;
+    }
+    if (params.onlyCourse === undefined && holdSet.has(oi.course)) {
       continue;
     }
     const itemTrans = transitionOrderItem('pending', { type: 'FIRE' });
@@ -170,6 +198,15 @@ async function confirmAndFireOrder(
 
     if (resolvedStationId !== null) {
       firedStations.add(resolvedStationId);
+      const list = stationPrintItems.get(resolvedStationId) ?? [];
+      list.push({
+        name: oi.name_snapshot,
+        qty: oi.qty,
+        course: oi.course,
+        notes: oi.notes,
+      });
+      stationPrintItems.set(resolvedStationId, list);
+
       const firedPayload = JSON.stringify({
         orderId: params.orderId,
         orderItemId: oi.id,
@@ -191,6 +228,80 @@ async function confirmAndFireOrder(
       );
     }
   }
+
+  for (const stId of firedStations) {
+    const kdsPayload = JSON.stringify({ orderId: params.orderId, stationId: stId });
+    await client.query(
+      `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload) VALUES
+         ($1, $2, $3, $4, 'kds.ticket.created', $5::jsonb),
+         ($6, $2, $3, $7, 'kds.ticket.created', $5::jsonb)`,
+      [
+        uuidv7(),
+        params.tenantId,
+        params.venueId,
+        `venue:${params.venueId}:station:${stId}`,
+        kdsPayload,
+        uuidv7(),
+        `venue:${params.venueId}:expo`,
+      ],
+    );
+  }
+
+  if (firedStations.size > 0) {
+    const orderNumber = orderMetaRes.rows[0]?.number ?? params.orderId.slice(-6);
+    const tableLabel = orderMetaRes.rows[0]?.table_label ?? 'Table';
+    const printedAt = new Date();
+    const printJobs: Array<Promise<void>> = [];
+    for (const [stId, items] of stationPrintItems.entries()) {
+      const station = stationById.get(stId);
+      if (params.printerAdapter === undefined && (station?.print_target ?? null) === null) {
+        continue;
+      }
+      const adapter = createStationPrinterAdapter(station?.print_target, params.printerAdapter);
+      printJobs.push(
+        adapter
+          .printTicket({
+            orderId: params.orderId,
+            orderNumber,
+            stationId: stId,
+            stationName: station?.name ?? 'Station',
+            tableLabel,
+            items,
+            printedAt,
+          })
+          .catch(() => undefined),
+      );
+    }
+    if (printJobs.length > 0) {
+      await Promise.allSettled(printJobs);
+    }
+  }
+
+  return {
+    firedItemCount,
+    stationIds: [...firedStations],
+  };
+}
+
+async function confirmAndFireOrder(
+  client: pg.PoolClient,
+  params: {
+    readonly tenantId: string;
+    readonly venueId: string;
+    readonly sessionId: string;
+    readonly orderId: string;
+    readonly actorUserId: string | null;
+    readonly ip: string;
+    readonly holdCourses?: ReadonlyArray<number> | undefined;
+    readonly stationOverrides?: ReadonlyArray<{ orderItemId: string; stationId: string }> | undefined;
+    readonly printerAdapter?: PrinterAdapter | undefined;
+  },
+): Promise<{
+  readonly status: 'confirmed' | 'in_progress';
+  readonly firedItemCount: number;
+  readonly stationIds: readonly string[];
+}> {
+  const { firedItemCount, stationIds } = await firePendingOrderItems(client, params);
 
   let finalOrderStatus: 'confirmed' | 'in_progress' = 'confirmed';
   if (firedItemCount > 0) {
@@ -270,32 +381,18 @@ async function confirmAndFireOrder(
     ],
   );
 
-  for (const stId of firedStations) {
-    const kdsPayload = JSON.stringify({ orderId: params.orderId, stationId: stId });
-    await client.query(
-      `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload) VALUES
-         ($1, $2, $3, $4, 'kds.ticket.created', $5::jsonb),
-         ($6, $2, $3, $7, 'kds.ticket.created', $5::jsonb)`,
-      [
-        uuidv7(),
-        params.tenantId,
-        params.venueId,
-        `venue:${params.venueId}:station:${stId}`,
-        kdsPayload,
-        uuidv7(),
-        `venue:${params.venueId}:expo`,
-      ],
-    );
-  }
-
   return {
     status: finalOrderStatus,
     firedItemCount,
-    stationIds: [...firedStations],
+    stationIds,
   };
 }
 
-export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): void {
+export function registerStaffOrderRoutes(
+  app: FastifyInstance,
+  pool: pg.Pool,
+  printerAdapter?: PrinterAdapter,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.get(
@@ -545,12 +642,140 @@ export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): v
           orderId: order.id,
           actorUserId: actor.userId,
           ip: request.ip,
+          holdCourses: request.body.holdCourses,
           stationOverrides: request.body.stationOverrides,
+          printerAdapter,
         });
 
         return {
           orderId: order.id,
           status: fired.status,
+          firedItemCount: fired.firedItemCount,
+          stationIds: [...fired.stationIds],
+        };
+      });
+    },
+  );
+
+  typed.post(
+    '/v1/orders/:id/courses/fire',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.ORDER_CONFIRM] } },
+      schema: {
+        tags: ['staff-orders'],
+        summary: 'Fire held course items (explicit course or next held course) to kitchen stations',
+        params: z.object({ id: UuidSchema }),
+        body: OrderFireCourseSchema,
+        response: {
+          200: z.object({
+            orderId: UuidSchema,
+            course: z.number().int().positive(),
+            status: OrderStatusSchema,
+            firedItemCount: z.number().int().nonnegative(),
+            stationIds: z.array(UuidSchema),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
+
+      return withTenantDb(pool, actor.tenantId, async (client) => {
+        const oRes = await client.query<{
+          id: string;
+          venue_id: string;
+          session_id: string;
+          status: string;
+        }>(
+          `SELECT id, venue_id, session_id, status FROM orders WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const order = oRes.rows[0];
+        if (order === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Order not found' });
+        }
+        if (actor.venueId !== null && order.venue_id !== actor.venueId) {
+          throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Forbidden venue' });
+        }
+        if (!['confirmed', 'in_progress', 'ready'].includes(order.status)) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: `Cannot fire course items on ${order.status} order`,
+          });
+        }
+
+        let targetCourse = request.body.course;
+        if (targetCourse === undefined) {
+          const minRes = await client.query<{ min_course: number | null }>(
+            `SELECT MIN(course)::int AS min_course FROM order_items WHERE order_id = $1 AND status = 'pending'`,
+            [order.id],
+          );
+          targetCourse = minRes.rows[0]?.min_course ?? undefined;
+        }
+        if (targetCourse === undefined) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: 'No held courses pending fire',
+          });
+        }
+
+        const fired = await firePendingOrderItems(client, {
+          tenantId: actor.tenantId,
+          venueId: order.venue_id,
+          sessionId: order.session_id,
+          orderId: order.id,
+          onlyCourse: targetCourse,
+          printerAdapter,
+        });
+        if (fired.firedItemCount === 0) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: `No pending items found for course ${targetCourse}`,
+          });
+        }
+
+        const nextStatus = order.status === 'confirmed' ? 'in_progress' : (OrderStatusSchema.parse(order.status));
+        if (nextStatus !== order.status) {
+          await client.query(
+            `UPDATE orders SET status = $2, version = version + 1, updated_at = NOW() WHERE id = $1`,
+            [order.id, nextStatus],
+          );
+        }
+
+        await client.query(
+          `INSERT INTO order_events (id, tenant_id, order_id, actor_id, actor_type, event_type, from_state, to_state, meta)
+           VALUES ($1, $2, $3, $4, 'staff', 'order.course.fired', $5, $6, $7::jsonb)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            order.id,
+            actor.userId,
+            order.status,
+            nextStatus,
+            JSON.stringify({ course: targetCourse, firedItemCount: fired.firedItemCount }),
+          ],
+        );
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'order.course.fire', 'order', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            order.id,
+            JSON.stringify({ course: targetCourse, firedItemCount: fired.firedItemCount }),
+            request.ip,
+          ],
+        );
+
+        return {
+          orderId: order.id,
+          course: targetCourse,
+          status: nextStatus,
           firedItemCount: fired.firedItemCount,
           stationIds: [...fired.stationIds],
         };
@@ -1390,6 +1615,28 @@ export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): v
           });
         }
 
+        const srcActivePay = await client.query<{ id: string }>(
+          `SELECT p.id
+           FROM payments p
+           JOIN bills b ON b.id = p.bill_id
+           WHERE b.session_id = $1
+             AND p.status IN ('initiated', 'pending', 'awaiting_cash', 'awaiting_transfer', 'captured', 'partially_refunded', 'refunded')
+           LIMIT 1`,
+          [src.id],
+        );
+        if (srcActivePay.rows[0] !== undefined) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: 'Cannot merge source session with active or captured payments',
+          });
+        }
+
+        const srcBillRes = await client.query<{ id: string }>(
+          `SELECT id FROM bills WHERE session_id = $1 LIMIT 1 FOR UPDATE`,
+          [src.id],
+        );
+
         await client.query(`UPDATE orders SET session_id = $2, updated_at = NOW() WHERE session_id = $1`, [
           src.id,
           dst.id,
@@ -1419,6 +1666,24 @@ export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): v
           src.table_id,
         ]);
 
+        const dstBillSynced = await syncAndLoadBill(client, { sessionId: dst.id });
+        const srcBillId = srcBillRes.rows[0]?.id;
+        if (srcBillId !== undefined) {
+          await client.query(`UPDATE bill_adjustments SET bill_id = $2 WHERE bill_id = $1`, [
+            srcBillId,
+            dstBillSynced.bill.id,
+          ]);
+          await client.query(`DELETE FROM bill_lines WHERE bill_id = $1`, [srcBillId]);
+          await client.query(
+            `UPDATE bills
+             SET status = 'void', subtotal_minor = 0, total_minor = 0, balance_minor = 0,
+                 version = version + 1, updated_at = NOW()
+             WHERE id = $1`,
+            [srcBillId],
+          );
+          await syncAndLoadBill(client, { sessionId: dst.id });
+        }
+
         await client.query(
           `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
            VALUES ($1, $2, $3, 'staff', 'session.merge', 'table_session', $4, $5::jsonb, $6)`,
@@ -1427,7 +1692,135 @@ export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): v
             actor.tenantId,
             actor.userId,
             dst.id,
-            JSON.stringify({ mergedFromSessionId: src.id }),
+            JSON.stringify({ mergedFromSessionId: src.id, sharedBillId: dstBillSynced.bill.id }),
+            request.ip,
+          ],
+        );
+
+        await client.query(
+          `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload) VALUES
+             ($1, $2, $3, $4, 'session.closed', $5::jsonb),
+             ($6, $2, $3, $7, 'table.status_changed', $8::jsonb),
+             ($9, $2, $3, $10, 'bill.updated', $11::jsonb)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            src.venue_id,
+            `session:${src.id}`,
+            JSON.stringify({ sessionId: src.id, tableId: src.table_id, reason: 'merged' }),
+            uuidv7(),
+            `venue:${src.venue_id}:floor`,
+            JSON.stringify({ tableId: src.table_id, from: 'occupied', to: 'free' }),
+            uuidv7(),
+            `session:${dst.id}`,
+            JSON.stringify({ billId: dstBillSynced.bill.id, version: dstBillSynced.bill.version }),
+          ],
+        );
+
+        return { sourceSessionId: src.id, targetSessionId: dst.id };
+      });
+    },
+  );
+
+  typed.post(
+    '/v1/sessions/:id/abandon',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.BILL_VOID] } },
+      schema: {
+        tags: ['staff-orders'],
+        summary: 'Mark an active ordering/paying table session as abandoned walk-out and record unpaid loss',
+        params: z.object({ id: UuidSchema }),
+        body: SessionAbandonSchema,
+        response: {
+          200: z.object({
+            sessionId: UuidSchema,
+            status: z.literal('abandoned'),
+            walkoutLossMinor: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
+
+      return withTenantDb(pool, actor.tenantId, async (client) => {
+        const sRes = await client.query<{
+          id: string;
+          venue_id: string;
+          table_id: string;
+          status: string;
+        }>(
+          `SELECT id, venue_id, table_id, status FROM table_sessions WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const sess = sRes.rows[0];
+        if (sess === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Session not found' });
+        }
+        if (actor.venueId !== null && sess.venue_id !== actor.venueId) {
+          throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Forbidden venue' });
+        }
+
+        const walkTrans = transitionTableSession(TableSessionStatusSchema.parse(sess.status), {
+          type: 'MARK_WALKOUT',
+        });
+        if (!walkTrans.ok) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: walkTrans.error.reason,
+          });
+        }
+
+        const synced = await syncAndLoadBill(client, { sessionId: sess.id });
+        const walkoutLossMinor = synced.bill.balanceMinor;
+
+        if (synced.bill.status !== 'void' && synced.bill.status !== 'paid') {
+          if (walkoutLossMinor > 0) {
+            await client.query(
+              `INSERT INTO bill_adjustments (id, tenant_id, bill_id, kind, amount_minor, reason, applied_by_user_id)
+               VALUES ($1, $2, $3, 'walkout', $4, $5, $6)`,
+              [
+                uuidv7(),
+                actor.tenantId,
+                synced.bill.id,
+                walkoutLossMinor,
+                request.body.reason,
+                actor.userId,
+              ],
+            );
+          }
+          await client.query(
+            `UPDATE bills SET status = 'void', balance_minor = 0, version = version + 1, updated_at = NOW() WHERE id = $1`,
+            [synced.bill.id],
+          );
+        }
+
+        await client.query(
+          `UPDATE table_sessions
+           SET status = 'abandoned', closed_at = NOW(), version = version + 1, updated_at = NOW()
+           WHERE id = $1`,
+          [sess.id],
+        );
+
+        const tblRes = await client.query<{ status: TableStatus }>(
+          `SELECT status FROM tables WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [sess.table_id],
+        );
+        const prevTableStatus = tblRes.rows[0]?.status ?? 'occupied';
+        await client.query(`UPDATE tables SET status = 'dirty', updated_at = NOW() WHERE id = $1`, [
+          sess.table_id,
+        ]);
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'session.abandon', 'table_session', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            sess.id,
+            JSON.stringify({ reason: request.body.reason, walkoutLossMinor }),
             request.ip,
           ],
         );
@@ -1439,16 +1832,20 @@ export function registerStaffOrderRoutes(app: FastifyInstance, pool: pg.Pool): v
           [
             uuidv7(),
             actor.tenantId,
-            src.venue_id,
-            `session:${src.id}`,
-            JSON.stringify({ sessionId: src.id, tableId: src.table_id, reason: 'merged' }),
+            sess.venue_id,
+            `session:${sess.id}`,
+            JSON.stringify({ sessionId: sess.id, tableId: sess.table_id, reason: 'abandoned', walkoutLossMinor }),
             uuidv7(),
-            `venue:${src.venue_id}:floor`,
-            JSON.stringify({ tableId: src.table_id, from: 'occupied', to: 'free' }),
+            `venue:${sess.venue_id}:floor`,
+            JSON.stringify({ tableId: sess.table_id, from: prevTableStatus, to: 'dirty' }),
           ],
         );
 
-        return { sourceSessionId: src.id, targetSessionId: dst.id };
+        return {
+          sessionId: sess.id,
+          status: 'abandoned' as const,
+          walkoutLossMinor,
+        };
       });
     },
   );

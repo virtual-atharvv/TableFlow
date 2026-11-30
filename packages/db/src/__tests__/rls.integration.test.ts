@@ -41,7 +41,7 @@ describe('PostgreSQL RLS & schema integrity (real Postgres)', () => {
     await adminPool.end();
   });
 
-  it('exhaustively classifies all 62 public tables in pg_catalog (58 RLS-forced + 4 allowlisted, 0 unclassified child tables)', async () => {
+  it('exhaustively classifies all 65 public tables in pg_catalog (61 RLS-forced + 4 allowlisted, 0 unclassified child tables)', async () => {
     const ALLOWLIST_NON_RLS: Readonly<Record<string, string>> = {
       _prisma_migrations: 'Prisma DDL migration metadata; contains zero tenant data',
       allergens: 'Global EU/FSSAI allergen reference catalog; non-tenant lookup',
@@ -106,8 +106,8 @@ describe('PostgreSQL RLS & schema integrity (real Postgres)', () => {
     expect(unclassifiedTables, 'Every new public table must have RLS enabled+forced+policy or an explicit allowlist entry').toEqual([]);
     expect(childTablesMissingTenantId, 'Child/join tables holding tenant data must carry tenant_id + RLS').toEqual([]);
     expect(Object.keys(ALLOWLIST_NON_RLS).sort()).toEqual(allowlistedTables.sort());
-    expect(res.rows).toHaveLength(62);
-    expect(rlsEnforcedTables).toHaveLength(58);
+    expect(res.rows).toHaveLength(65);
+    expect(rlsEnforcedTables).toHaveLength(61);
     expect(allowlistedTables).toHaveLength(4);
   });
 

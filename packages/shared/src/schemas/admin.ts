@@ -148,6 +148,8 @@ export const AdminReportResponseSchema = z.object({
     closedBillsCount: z.number().int().min(0),
     avgCheckMinor: z.number().int().min(0),
     abandonedBillsCount: z.number().int().min(0),
+    abandonedSessionsCount: z.number().int().min(0).optional(),
+    walkoutLossMinor: z.number().int().min(0).optional(),
     tableTurnsCount: z.number().int().min(0),
   }),
   paymentMix: z.array(

@@ -20,6 +20,76 @@ import { decryptField, encryptField } from '../lib/crypto.js';
 import { buildTableQrUrl, computeQrSignature, renderQrSvg } from '../lib/qr.js';
 import { requireActor, requireStaff } from '../plugins/auth.js';
 
+function escapePdfText(raw: string): string {
+  return raw.replace(/[^\x20-\x7e]/g, ' ').replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
+}
+
+function buildQrSheetPdfBuffer(
+  cards: ReadonlyArray<{ code: string; label: string; venueName: string; url: string }>,
+): Buffer {
+  const venueHeader = cards[0]?.venueName ?? 'TableFlow Venue';
+  const CARDS_PER_PAGE = 22;
+  const pageChunks: Array<typeof cards> = [];
+  for (let i = 0; i < cards.length; i += CARDS_PER_PAGE) {
+    pageChunks.push(cards.slice(i, i + CARDS_PER_PAGE));
+  }
+  if (pageChunks.length === 0) {
+    pageChunks.push([]);
+  }
+
+  // Object layout: 1 = Catalog, 2 = Pages, 3 = Font, then pairs of (Page, Content) per page
+  const pageCount = pageChunks.length;
+  const pageObjIds: number[] = [];
+  const dynamicObjs: string[] = [];
+
+  for (let p = 0; p < pageCount; p += 1) {
+    const chunk = pageChunks[p] ?? [];
+    const pageId = 4 + p * 2;
+    const contentId = pageId + 1;
+    pageObjIds.push(pageId);
+
+    const linesText: string[] = [
+      `${venueHeader} — Printable Table QR Sheet (Page ${p + 1}/${pageCount})`,
+      '------------------------------------------------------------',
+      ...chunk.flatMap((c) => [`${c.label} (${c.code})`, `  URL: ${c.url}`]),
+    ];
+
+    const ops = ['BT', '/F1 10 Tf', '40 780 Td', '14 TL'];
+    linesText.forEach((line, idx) => {
+      const escaped = escapePdfText(line);
+      ops.push(idx === 0 ? `(${escaped}) Tj` : `T* (${escaped}) Tj`);
+    });
+    ops.push('ET');
+    const stream = ops.join('\n');
+
+    dynamicObjs.push(
+      `${pageId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentId} 0 R /Resources << /Font << /F1 3 0 R >> >> >> endobj`,
+      `${contentId} 0 obj << /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj`,
+    );
+  }
+
+  const objects: string[] = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    `2 0 obj << /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageCount} >> endobj`,
+    '3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+    ...dynamicObjs,
+  ];
+
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, 'utf8'));
+    body += `${obj}\n`;
+  }
+  const xrefPos = Buffer.byteLength(body, 'utf8');
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  body += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(body, 'utf8');
+}
+
 function escapeHtml(raw: string): string {
   return raw
     .replaceAll('&', '&amp;')
@@ -363,8 +433,11 @@ export function registerAdminFloorRoutes(
       config: { auth: { kind: 'staff', permissions: [Permission.TABLE_MANAGE] } },
       schema: {
         tags: ['admin-floor'],
-        summary: 'Generate printable A4 HTML/SVG QR sheet for all venue tables',
-        querystring: z.object({ venueId: UuidSchema.optional() }),
+        summary: 'Generate printable A4 HTML/SVG or PDF QR sheet for all venue tables',
+        querystring: z.object({
+          venueId: UuidSchema.optional(),
+          format: z.enum(['html', 'pdf']).default('html'),
+        }),
       },
     },
     async (request, reply) => {
@@ -421,6 +494,14 @@ export function registerAdminFloorRoutes(
         }
         return out;
       });
+
+      if (request.query.format === 'pdf') {
+        const pdf = buildQrSheetPdfBuffer(cards);
+        return reply
+          .header('content-type', 'application/pdf')
+          .header('content-disposition', 'inline; filename="tableflow-qr-sheet.pdf"')
+          .send(pdf);
+      }
 
       const htmlCards = cards
         .map(

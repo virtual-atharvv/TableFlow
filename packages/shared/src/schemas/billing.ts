@@ -42,6 +42,27 @@ export const CashierVoidBillSchema = z.object({
   reason: z.string().trim().min(1).max(240),
 });
 
+export const CashierReconciliationRecordSchema = z.object({
+  id: UuidSchema,
+  venueId: UuidSchema,
+  submittedByUserId: UuidSchema,
+  fromAt: z.string().datetime({ offset: true }),
+  toAt: z.string().datetime({ offset: true }),
+  expectedCashMinor: z.number().int().nonnegative(),
+  countedCashMinor: z.number().int().nonnegative(),
+  varianceMinor: z.number().int(),
+  notes: z.string().nullable(),
+  createdAt: z.string().datetime({ offset: true }),
+});
+export type CashierReconciliationRecord = z.infer<typeof CashierReconciliationRecordSchema>;
+
+export const CashierReconciliationSubmitSchema = z.object({
+  venueId: UuidSchema.optional(),
+  hours: z.coerce.number().int().min(1).max(720).default(24),
+  countedCashMinor: z.number().int().nonnegative(),
+  notes: z.string().trim().max(240).optional(),
+});
+
 export const CashierReconciliationSchema = z.object({
   venueId: UuidSchema,
   from: z.string().datetime({ offset: true }),
@@ -60,6 +81,7 @@ export const CashierReconciliationSchema = z.object({
   totalCapturedMinor: z.number().int().nonnegative(),
   totalTipMinor: z.number().int().nonnegative(),
   totalRefundedMinor: z.number().int().nonnegative(),
+  latestReconciliation: CashierReconciliationRecordSchema.nullable().optional(),
 });
 export type CashierReconciliation = z.infer<typeof CashierReconciliationSchema>;
 

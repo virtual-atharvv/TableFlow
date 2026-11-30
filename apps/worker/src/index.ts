@@ -6,8 +6,12 @@ import { parseEnv, WorkerEnvSchema, type WorkerEnv } from '@tableflow/shared';
 import { createPgPool } from '@tableflow/db';
 import { createEmailProvider } from '@tableflow/email';
 import { processQueuedReceipts } from './receipts.js';
+import { sendDailySummaryReports } from './reports.js';
+import { runRetentionSweep } from './retention.js';
 
 export * from './receipts.js';
+export * from './reports.js';
+export * from './retention.js';
 
 export const WORKER_QUEUES = ['email', 'reconcile', 'expiry', 'reports', 'rewards'] as const;
 export type WorkerQueueName = (typeof WORKER_QUEUES)[number];
@@ -84,6 +88,16 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
               emailProvider,
             });
             logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed receipt email batch');
+            return stats;
+          }
+          if (queueName === 'expiry') {
+            const stats = await runRetentionSweep(pool);
+            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed expiry and GDPR retention sweep');
+            return stats;
+          }
+          if (queueName === 'reports') {
+            const stats = await sendDailySummaryReports(pool, { emailProvider });
+            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed scheduled daily summary reports');
             return stats;
           }
           logger.info({ queue: queueName, jobId: job.id }, 'Processed worker job');

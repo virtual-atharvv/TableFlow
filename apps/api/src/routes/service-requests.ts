@@ -20,6 +20,7 @@ import {
   type ServiceRequestView,
 } from '@tableflow/shared';
 import { withSystemDb, withTenantDb } from '@tableflow/db';
+import { dispatchVenuePush, NoopPushTransport, type PushTransport } from '../lib/push.js';
 import {
   requireActor,
   requireGuest,
@@ -112,7 +113,11 @@ export async function escalateOverdueServiceRequests(
   });
 }
 
-export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool): void {
+export function registerServiceRequestRoutes(
+  app: FastifyInstance,
+  pool: pg.Pool,
+  pushTransport: PushTransport = new NoopPushTransport(),
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.post(
@@ -280,6 +285,14 @@ export function registerServiceRequestRoutes(app: FastifyInstance, pool: pg.Pool
       if (outcome.coalesced) {
         return reply.code(200).send({ ...outcome.view, coalesced: true as const });
       }
+      await dispatchVenuePush(pool, pushTransport, {
+        tenantId: guest.tenantId,
+        venueId: guest.venueId,
+        actorKind: 'staff',
+        title: `${outcome.view.tableLabel} needs assistance`,
+        body: `${outcome.view.type.replaceAll('_', ' ')}${outcome.view.note ? `: ${outcome.view.note}` : ''}`,
+        url: '/floor',
+      }).catch(() => undefined);
       return reply.code(201).send({ ...outcome.view, coalesced: false as const });
     },
   );

@@ -32,6 +32,7 @@ import {
   type EmailProvider,
 } from '@tableflow/email';
 import { encryptField, sha256Hex } from '../lib/crypto.js';
+import { nextSequentialReceiptNumber } from '../lib/receipt-number.js';
 import { requireGuest, requireStaff } from '../plugins/auth.js';
 
 export interface ReceiptsReviewsDeps {
@@ -119,9 +120,11 @@ async function ensureSessionReceipt(
   );
 
   const recId = uuidv7();
-  const receiptNumber = `RCP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${recId
-    .slice(-6)
-    .toUpperCase()}`;
+  const receiptNumber = await nextSequentialReceiptNumber(
+    client,
+    params.tenantId,
+    params.venueId,
+  );
 
   await client.query(
     `INSERT INTO receipts (id, tenant_id, venue_id, session_id, payment_id, receipt_number, locale, status)

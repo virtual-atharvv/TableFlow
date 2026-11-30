@@ -11,6 +11,8 @@ import {
   calculateBillSplitAmount,
   CashierAdjustmentCreateSchema,
   CashierReconciliationSchema,
+  CashierReconciliationSubmitSchema,
+  CashierReconciliationRecordSchema,
   CashierRefundCreateSchema,
   CashierVoidBillSchema,
   ErrorCode,
@@ -97,6 +99,106 @@ async function resolveVenueIdForStaff(
     });
   }
   return first;
+}
+
+async function computeCashierReconciliationSummary(
+  client: pg.PoolClient,
+  venueId: string,
+  hours: number,
+) {
+  const now = new Date();
+  const from = new Date(now.getTime() - hours * 3600_000);
+
+  const agg = await client.query<{
+    method: PaymentMethodName;
+    captured_count: number;
+    captured_minor: string;
+    tip_minor: string;
+    refunded_minor: string;
+  }>(
+    `SELECT p.method,
+            COUNT(*) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded'))::int AS captured_count,
+            COALESCE(SUM(p.amount_minor) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded')), 0)::bigint AS captured_minor,
+            COALESCE(SUM(p.tip_minor) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded')), 0)::bigint AS tip_minor,
+            COALESCE(SUM((SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0)::bigint AS refunded_minor
+     FROM payments p
+     WHERE p.venue_id = $1 AND p.created_at >= $2
+     GROUP BY p.method
+     ORDER BY p.method ASC`,
+    [venueId, from],
+  );
+
+  const [cashPendingRes, latestRes] = await Promise.all([
+    client.query<{ open_cash_pending: string }>(
+      `SELECT COALESCE(SUM(amount_minor + tip_minor), 0)::bigint AS open_cash_pending
+       FROM payments
+       WHERE venue_id = $1 AND status IN ('awaiting_cash', 'awaiting_transfer')`,
+      [venueId],
+    ),
+    client.query<{
+      id: string;
+      venue_id: string;
+      submitted_by_user_id: string;
+      from_at: Date;
+      to_at: Date;
+      expected_cash_minor: string;
+      counted_cash_minor: string;
+      variance_minor: string;
+      notes: string | null;
+      created_at: Date;
+    }>(
+      `SELECT id, venue_id, submitted_by_user_id, from_at, to_at,
+              expected_cash_minor::text, counted_cash_minor::text, variance_minor::text,
+              notes, created_at
+       FROM cash_reconciliations
+       WHERE venue_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [venueId],
+    ),
+  ]);
+
+  const totalsByMethod = agg.rows.map((r) => ({
+    method: r.method,
+    capturedCount: r.captured_count,
+    capturedMinor: Number(r.captured_minor),
+    tipMinor: Number(r.tip_minor),
+    refundedMinor: Number(r.refunded_minor),
+  }));
+
+  const cashRow = totalsByMethod.find((m) => m.method === 'cash');
+  const expectedCashMinor =
+    cashRow !== undefined
+      ? Math.max(0, cashRow.capturedMinor + cashRow.tipMinor - cashRow.refundedMinor)
+      : 0;
+
+  const latestRow = latestRes.rows[0];
+  return {
+    venueId,
+    from: from.toISOString(),
+    to: now.toISOString(),
+    totalsByMethod,
+    expectedCashMinor,
+    openCashPendingMinor: Number(cashPendingRes.rows[0]?.open_cash_pending ?? '0'),
+    totalCapturedMinor: totalsByMethod.reduce((s, r) => s + r.capturedMinor, 0),
+    totalTipMinor: totalsByMethod.reduce((s, r) => s + r.tipMinor, 0),
+    totalRefundedMinor: totalsByMethod.reduce((s, r) => s + r.refundedMinor, 0),
+    latestReconciliation:
+      latestRow !== undefined
+        ? {
+            id: latestRow.id,
+            venueId: latestRow.venue_id,
+            submittedByUserId: latestRow.submitted_by_user_id,
+            fromAt: latestRow.from_at.toISOString(),
+            toAt: latestRow.to_at.toISOString(),
+            expectedCashMinor: Number(latestRow.expected_cash_minor),
+            countedCashMinor: Number(latestRow.counted_cash_minor),
+            varianceMinor: Number(latestRow.variance_minor),
+            notes: latestRow.notes,
+            createdAt: latestRow.created_at.toISOString(),
+          }
+        : null,
+  };
 }
 
 export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesDeps): void {
@@ -1249,61 +1351,85 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       const actor = requireStaff(request);
       return withTenantDb(deps.pool, actor.tenantId, async (client) => {
         const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.query.venueId);
-        const now = new Date();
-        const from = new Date(now.getTime() - request.query.hours * 3600_000);
+        return computeCashierReconciliationSummary(client, venueId, request.query.hours);
+      });
+    },
+  );
 
-        const agg = await client.query<{
-          method: PaymentMethodName;
-          captured_count: number;
-          captured_minor: string;
-          tip_minor: string;
-          refunded_minor: string;
-        }>(
-          `SELECT p.method,
-                  COUNT(*) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded'))::int AS captured_count,
-                  COALESCE(SUM(p.amount_minor) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded')), 0)::bigint AS captured_minor,
-                  COALESCE(SUM(p.tip_minor) FILTER (WHERE p.status IN ('captured', 'partially_refunded', 'refunded')), 0)::bigint AS tip_minor,
-                  COALESCE(SUM((SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0)::bigint AS refunded_minor
-           FROM payments p
-           WHERE p.venue_id = $1 AND p.created_at >= $2
-           GROUP BY p.method
-           ORDER BY p.method ASC`,
-          [venueId, from],
+  typed.post(
+    '/v1/cashier/reconciliation',
+    {
+      config: {
+        auth: { kind: 'staff', permissions: [Permission.BILL_VIEW, Permission.REPORTS_VIEW] },
+      },
+      schema: {
+        tags: ['cashier'],
+        summary: 'Record end-of-day counted cash reconciliation and variance',
+        body: CashierReconciliationSubmitSchema,
+        response: { 201: CashierReconciliationRecordSchema },
+      },
+    },
+    async (request, reply) => {
+      const actor = requireStaff(request);
+      const record = await withTenantDb(deps.pool, actor.tenantId, async (client) => {
+        const venueId = await resolveVenueIdForStaff(client, actor.venueId, request.body.venueId);
+        const summary = await computeCashierReconciliationSummary(client, venueId, request.body.hours);
+        const varianceMinor = request.body.countedCashMinor - summary.expectedCashMinor;
+        const recId = uuidv7();
+
+        const insRes = await client.query<{ created_at: Date }>(
+          `INSERT INTO cash_reconciliations (
+             id, tenant_id, venue_id, submitted_by_user_id, from_at, to_at,
+             expected_cash_minor, counted_cash_minor, variance_minor, notes
+           )
+           VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7, $8, $9, $10)
+           RETURNING created_at`,
+          [
+            recId,
+            actor.tenantId,
+            venueId,
+            actor.userId,
+            summary.from,
+            summary.to,
+            summary.expectedCashMinor,
+            request.body.countedCashMinor,
+            varianceMinor,
+            request.body.notes ?? null,
+          ],
         );
 
-        const cashPendingRes = await client.query<{ open_cash_pending: string }>(
-          `SELECT COALESCE(SUM(amount_minor + tip_minor), 0)::bigint AS open_cash_pending
-           FROM payments
-           WHERE venue_id = $1 AND status IN ('awaiting_cash', 'awaiting_transfer')`,
-          [venueId],
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'cashier.reconcile', 'cash_reconciliation', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            recId,
+            JSON.stringify({
+              venueId,
+              expectedCashMinor: summary.expectedCashMinor,
+              countedCashMinor: request.body.countedCashMinor,
+              varianceMinor,
+            }),
+            request.ip,
+          ],
         );
-
-        const totalsByMethod = agg.rows.map((r) => ({
-          method: r.method,
-          capturedCount: r.captured_count,
-          capturedMinor: Number(r.captured_minor),
-          tipMinor: Number(r.tip_minor),
-          refundedMinor: Number(r.refunded_minor),
-        }));
-
-        const cashRow = totalsByMethod.find((m) => m.method === 'cash');
-        const expectedCashMinor =
-          cashRow !== undefined
-            ? Math.max(0, cashRow.capturedMinor + cashRow.tipMinor - cashRow.refundedMinor)
-            : 0;
 
         return {
+          id: recId,
           venueId,
-          from: from.toISOString(),
-          to: now.toISOString(),
-          totalsByMethod,
-          expectedCashMinor,
-          openCashPendingMinor: Number(cashPendingRes.rows[0]?.open_cash_pending ?? '0'),
-          totalCapturedMinor: totalsByMethod.reduce((s, r) => s + r.capturedMinor, 0),
-          totalTipMinor: totalsByMethod.reduce((s, r) => s + r.tipMinor, 0),
-          totalRefundedMinor: totalsByMethod.reduce((s, r) => s + r.refundedMinor, 0),
+          submittedByUserId: actor.userId,
+          fromAt: summary.from,
+          toAt: summary.to,
+          expectedCashMinor: summary.expectedCashMinor,
+          countedCashMinor: request.body.countedCashMinor,
+          varianceMinor,
+          notes: request.body.notes ?? null,
+          createdAt: (insRes.rows[0]?.created_at ?? new Date()).toISOString(),
         };
       });
+      return reply.code(201).send(record);
     },
   );
 

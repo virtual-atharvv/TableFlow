@@ -32,6 +32,68 @@ function escapeCsvField(val: string | number | boolean | null): string {
   return s;
 }
 
+function parseCsvRows(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i += 1) {
+    const ch = csvText[i] ?? '';
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csvText[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && csvText[i + 1] === '\n') {
+        i += 1;
+      }
+      row.push(field.trim());
+      if (row.some((c) => c.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field.trim());
+  if (row.some((c) => c.length > 0)) {
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseBooleanCell(raw: string | undefined, defaultVal: boolean): boolean {
+  if (raw === undefined || raw.length === 0) {
+    return defaultVal;
+  }
+  const lower = raw.toLowerCase();
+  if (lower === 'true' || lower === '1' || lower === 'yes') return true;
+  if (lower === 'false' || lower === '0' || lower === 'no') return false;
+  throw new AppError({
+    code: ErrorCode.VALIDATION_ERROR,
+    httpStatus: 400,
+    message: `Invalid boolean value in CSV: "${raw}"`,
+  });
+}
+
 export function registerAdminCatalogRoutes(
   app: FastifyInstance,
   pool: pg.Pool,
@@ -673,6 +735,204 @@ export function registerAdminCatalogRoutes(
       return reply
         .header('content-type', 'text/csv; charset=utf-8')
         .send([header, ...lines].join('\n'));
+    },
+  );
+
+  typed.post(
+    '/v1/admin/catalog/import',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
+      schema: {
+        tags: ['admin-catalog'],
+        summary: 'Import or update menu items from CSV (sku,name,base_price_minor,currency,is_vegetarian,is_available)',
+        body: z.object({
+          venueId: UuidSchema.optional(),
+          categoryId: UuidSchema.optional(),
+          csv: z.string().min(5).max(80_000),
+        }),
+        response: {
+          200: z.object({
+            venueId: UuidSchema,
+            createdCount: z.number().int().nonnegative(),
+            updatedCount: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
+      const parsed = parseCsvRows(request.body.csv);
+      if (parsed.length < 2) {
+        throw new AppError({
+          code: ErrorCode.VALIDATION_ERROR,
+          httpStatus: 400,
+          message: 'CSV must contain a header row and at least one item row',
+        });
+      }
+
+      const headers = (parsed[0] ?? []).map((h) => h.toLowerCase());
+      const col = (name: string) => headers.indexOf(name);
+      const nameIdx = col('name');
+      const priceIdx = col('base_price_minor');
+      if (nameIdx < 0 || priceIdx < 0) {
+        throw new AppError({
+          code: ErrorCode.VALIDATION_ERROR,
+          httpStatus: 400,
+          message: 'CSV header must include name and base_price_minor columns',
+        });
+      }
+      const skuIdx = col('sku');
+      const currencyIdx = col('currency');
+      const vegIdx = col('is_vegetarian');
+      const availIdx = col('is_available');
+
+      const result = await withTenantDb(pool, actor.tenantId, async (client) => {
+        if (
+          actor.venueId !== null &&
+          request.body.venueId !== undefined &&
+          actor.venueId !== request.body.venueId
+        ) {
+          throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Forbidden venue scope' });
+        }
+        let targetVenueId = request.body.venueId ?? actor.venueId;
+        if (targetVenueId === null) {
+          const vRes = await client.query<{ id: string }>(
+            `SELECT id FROM venues ORDER BY created_at ASC LIMIT 1`,
+          );
+          targetVenueId = vRes.rows[0]?.id ?? null;
+        }
+        if (targetVenueId === null) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Venue not found' });
+        }
+        const vInfo = await client.query<{ id: string; currency: string }>(
+          `SELECT id, currency FROM venues WHERE id = $1 LIMIT 1`,
+          [targetVenueId],
+        );
+        const venue = vInfo.rows[0];
+        if (venue === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Venue not found' });
+        }
+
+        let targetCategoryId = request.body.categoryId ?? null;
+        if (targetCategoryId === null) {
+          const catRes = await client.query<{ id: string }>(
+            `SELECT mc.id
+             FROM menu_categories mc
+             JOIN menus m ON m.id = mc.menu_id
+             WHERE m.venue_id = $1 AND mc.deleted_at IS NULL AND m.deleted_at IS NULL
+             ORDER BY m.sort ASC, mc.sort ASC
+             LIMIT 1`,
+            [targetVenueId],
+          );
+          targetCategoryId = catRes.rows[0]?.id ?? null;
+        }
+        if (targetCategoryId === null) {
+          throw new AppError({
+            code: ErrorCode.VALIDATION_ERROR,
+            httpStatus: 400,
+            message: 'Venue has no active menu category for CSV import',
+          });
+        }
+
+        let createdCount = 0;
+        let updatedCount = 0;
+
+        for (let rIdx = 1; rIdx < parsed.length; rIdx += 1) {
+          const cells = parsed[rIdx] ?? [];
+          const rawName = (cells[nameIdx] ?? '').replace(/^[=+\-@]+/, '').trim();
+          const priceRaw = cells[priceIdx] ?? '';
+          const basePriceMinor = Number(priceRaw);
+          if (rawName.length === 0 || !Number.isInteger(basePriceMinor) || basePriceMinor < 0) {
+            throw new AppError({
+              code: ErrorCode.VALIDATION_ERROR,
+              httpStatus: 400,
+              message: `Invalid CSV item at row ${rIdx + 1}`,
+            });
+          }
+
+          const rawSku = skuIdx >= 0 ? (cells[skuIdx] ?? '').trim() : '';
+          const sku = rawSku.length > 0 ? rawSku : null;
+          const currency =
+            currencyIdx >= 0 && (cells[currencyIdx] ?? '').trim().length === 3
+              ? (cells[currencyIdx] ?? '').trim().toUpperCase()
+              : venue.currency.trim();
+          const isVegetarian = parseBooleanCell(vegIdx >= 0 ? cells[vegIdx] : undefined, true);
+          const isAvailable = parseBooleanCell(availIdx >= 0 ? cells[availIdx] : undefined, true);
+
+          let existingItemId: string | undefined;
+          if (sku !== null) {
+            const exRes = await client.query<{ id: string }>(
+              `SELECT id FROM menu_items WHERE venue_id = $1 AND sku = $2 AND deleted_at IS NULL LIMIT 1`,
+              [targetVenueId, sku],
+            );
+            existingItemId = exRes.rows[0]?.id;
+          }
+
+          if (existingItemId !== undefined) {
+            await client.query(
+              `UPDATE menu_items
+               SET base_price_minor = $2, currency = $3, is_vegetarian = $4, is_available = $5, updated_at = NOW()
+               WHERE id = $1`,
+              [existingItemId, basePriceMinor, currency, isVegetarian, isAvailable],
+            );
+            const trUpd = await client.query(
+              `UPDATE item_translations SET name = $2 WHERE item_id = $1 AND locale = 'en'`,
+              [existingItemId, rawName],
+            );
+            if ((trUpd.rowCount ?? 0) === 0) {
+              await client.query(
+                `INSERT INTO item_translations (id, tenant_id, item_id, locale, name, description)
+                 VALUES ($1, $2, $3, 'en', $4, '')`,
+                [uuidv7(), actor.tenantId, existingItemId, rawName],
+              );
+            }
+            updatedCount += 1;
+          } else {
+            const newId = uuidv7();
+            await client.query(
+              `INSERT INTO menu_items (
+                 id, tenant_id, venue_id, category_id, sku, base_price_minor, currency,
+                 is_vegetarian, is_available
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                newId,
+                actor.tenantId,
+                targetVenueId,
+                targetCategoryId,
+                sku,
+                basePriceMinor,
+                currency,
+                isVegetarian,
+                isAvailable,
+              ],
+            );
+            await client.query(
+              `INSERT INTO item_translations (id, tenant_id, item_id, locale, name, description)
+               VALUES ($1, $2, $3, 'en', $4, '')`,
+              [uuidv7(), actor.tenantId, newId, rawName],
+            );
+            createdCount += 1;
+          }
+        }
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'catalog.import', 'venue', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            targetVenueId,
+            JSON.stringify({ createdCount, updatedCount }),
+            request.ip,
+          ],
+        );
+
+        return { venueId: targetVenueId, createdCount, updatedCount };
+      });
+
+      await invalidatePublicVenueCache(redis, pool, result.venueId);
+      return result;
     },
   );
 }

@@ -637,11 +637,12 @@ export function registerAdminOpsRoutes(
              WHERE p.venue_id = $1 AND r.status = 'succeeded' AND r.created_at >= $2::timestamptz`,
             [venue.id, sinceDate],
           ),
-          client.query<{ comps_total: string }>(
-            `SELECT COALESCE(SUM(ba.amount_minor), 0)::text AS comps_total
+          client.query<{ comps_total: string; walkout_loss: string }>(
+            `SELECT COALESCE(SUM(ba.amount_minor) FILTER (WHERE ba.kind = 'comp'), 0)::text AS comps_total,
+                    COALESCE(SUM(ba.amount_minor) FILTER (WHERE ba.kind = 'walkout'), 0)::text AS walkout_loss
              FROM bill_adjustments ba
              JOIN bills b ON b.id = ba.bill_id
-             WHERE b.venue_id = $1 AND ba.kind = 'comp' AND ba.created_at >= $2::timestamptz`,
+             WHERE b.venue_id = $1 AND ba.created_at >= $2::timestamptz`,
             [venue.id, sinceDate],
           ),
           client.query<{ orders_count: string; avg_accept_s: string | null }>(
@@ -663,8 +664,9 @@ export function registerAdminOpsRoutes(
              WHERE venue_id = $1 AND created_at >= $2::timestamptz`,
             [venue.id, sinceDate],
           ),
-          client.query<{ turns_count: string }>(
-            `SELECT COUNT(*) FILTER (WHERE status = 'closed')::text AS turns_count
+          client.query<{ turns_count: string; abandoned_sessions: string }>(
+            `SELECT COUNT(*) FILTER (WHERE status = 'closed')::text AS turns_count,
+                    COUNT(*) FILTER (WHERE status = 'abandoned')::text AS abandoned_sessions
              FROM table_sessions
              WHERE venue_id = $1 AND created_at >= $2::timestamptz`,
             [venue.id, sinceDate],
@@ -747,7 +749,9 @@ export function registerAdminOpsRoutes(
             ordersCount: Number(ordRow.orders_count),
             closedBillsCount,
             avgCheckMinor: closedBillsCount > 0 ? Math.round(grossSalesMinor / closedBillsCount) : 0,
-            abandonedBillsCount: Number(billRow.abandoned_bills),
+            abandonedBillsCount: Number(turnsRow.abandoned_sessions),
+            abandonedSessionsCount: Number(turnsRow.abandoned_sessions),
+            walkoutLossMinor: Number(compRow.walkout_loss),
             tableTurnsCount: Number(turnsRow.turns_count),
           },
           paymentMix: mixRes.rows.map((m) => ({
@@ -804,6 +808,7 @@ export function registerAdminOpsRoutes(
           `summary,discounts,${report.summary.closedBillsCount},${report.summary.discountsMinor},${escapeCsvCell(report.currency)}`,
           `summary,refunds,0,${report.summary.refundsMinor},${escapeCsvCell(report.currency)}`,
           `summary,comps,0,${report.summary.compsMinor},${escapeCsvCell(report.currency)}`,
+          `summary,walkout_loss,${report.summary.abandonedSessionsCount},${report.summary.walkoutLossMinor},${escapeCsvCell(report.currency)}`,
           ...report.paymentMix.map(
             (m) => `payment_mix,${escapeCsvCell(m.method)},${m.count},${m.totalMinor},${escapeCsvCell(report.currency)}`,
           ),

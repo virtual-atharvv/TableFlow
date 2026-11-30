@@ -1107,3 +1107,52 @@ model JobFailure {
   @@index([tenantId])
   @@map("job_failures")
 }
+
+model ReceiptSequence {
+  id       String @id @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  venueId  String @map("venue_id") @db.Uuid
+  year     Int
+  lastSeq  Int    @default(0) @map("last_seq")
+
+  @@unique([venueId, year])
+  @@index([tenantId])
+  @@map("receipt_sequences")
+}
+
+model CashReconciliation {
+  id                String   @id @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  venueId           String   @map("venue_id") @db.Uuid
+  submittedByUserId String   @map("submitted_by_user_id") @db.Uuid
+  fromAt            DateTime @map("from_at") @db.Timestamptz(6)
+  toAt              DateTime @map("to_at") @db.Timestamptz(6)
+  expectedCashMinor BigInt   @map("expected_cash_minor")
+  countedCashMinor  BigInt   @map("counted_cash_minor")
+  varianceMinor     BigInt   @map("variance_minor")
+  notes             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@index([venueId, createdAt])
+  @@map("cash_reconciliations")
+}
+
+model PushSubscription {
+  id             String    @id @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  venueId        String    @map("venue_id") @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
+  sessionId      String?   @map("session_id") @db.Uuid
+  actorKind      String    @map("actor_kind")
+  endpoint       String
+  p256dh         String
+  authSecret     String    @map("auth_secret")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastNotifiedAt DateTime? @map("last_notified_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, endpoint])
+  @@index([tenantId])
+  @@index([venueId, actorKind])
+  @@map("push_subscriptions")
+}

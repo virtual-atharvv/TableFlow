@@ -20,6 +20,7 @@ import {
 } from '@tableflow/shared';
 import { withSystemDb } from '@tableflow/db';
 import type { PaymentProviderRegistry } from '@tableflow/payments';
+import { nextSequentialReceiptNumber } from '../lib/receipt-number.js';
 
 export function isActiveTableSession(status: TableSessionStatus): boolean {
   return status === 'open' || status === 'ordering' || status === 'paying';
@@ -665,9 +666,11 @@ export async function applyCapturedPaymentEffects(
       [synced.context.sessionId],
     );
     if (existingReceipt.rows[0] === undefined) {
-      const receiptNumber = `RCP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${uuidv7()
-        .slice(-6)
-        .toUpperCase()}`;
+      const receiptNumber = await nextSequentialReceiptNumber(
+        client,
+        payment.tenantId,
+        payment.venueId,
+      );
       await client.query(
         `INSERT INTO receipts (id, tenant_id, venue_id, session_id, payment_id, receipt_number, locale, status)
          VALUES ($1, $2, $3, $4, $5, $6, 'en', 'queued')`,

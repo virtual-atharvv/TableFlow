@@ -159,6 +159,7 @@ export const StaffOrdersQuerySchema = z.object({
 
 export const StaffOrderConfirmSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
+  holdCourses: z.array(z.number().int().min(1).max(5)).max(5).optional(),
   stationOverrides: z
     .array(
       z.object({
@@ -167,6 +168,14 @@ export const StaffOrderConfirmSchema = z.object({
       }),
     )
     .optional(),
+});
+
+export const OrderFireCourseSchema = z.object({
+  course: z.number().int().min(1).max(5).optional(),
+});
+
+export const SessionAbandonSchema = z.object({
+  reason: z.string().trim().min(1).max(240),
 });
 
 export const StaffOrderRejectSchema = z.object({

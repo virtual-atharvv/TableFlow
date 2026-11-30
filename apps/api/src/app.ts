@@ -24,6 +24,8 @@ import { createEmailProvider, type EmailProvider } from '@tableflow/email';
 import { createPaymentProviderRegistry, type PaymentProviderRegistry } from '@tableflow/payments';
 import { createLogger } from './lib/logger.js';
 import { MetricsRegistry } from './lib/metrics.js';
+import type { PrinterAdapter } from './lib/printer.js';
+import { NoopPushTransport, type PushTransport, VapidFetchPushTransport } from './lib/push.js';
 import { RateLimiter } from './lib/rate-limit.js';
 import { RedisManager } from './lib/redis.js';
 import { registerAuthHooks, type RouteAuthRecord } from './plugins/auth.js';
@@ -40,10 +42,12 @@ import { registerBillingRoutes } from './routes/billing.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerEngagementRoutes } from './routes/engagement.js';
 import { registerGuestOrderingRoutes } from './routes/guest-ordering.js';
+import { registerGuestPrivacyRoutes } from './routes/guest-privacy.js';
 import { registerGuestSessionRoutes } from './routes/guest-sessions.js';
 import { registerKdsRoutes } from './routes/kds.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
+import { registerPushRoutes } from './routes/push.js';
 import { registerReceiptsReviewRoutes } from './routes/receipts-reviews.js';
 import { registerServiceRequestRoutes } from './routes/service-requests.js';
 import { registerStaffOrderRoutes } from './routes/staff-orders.js';
@@ -60,6 +64,7 @@ export interface BuiltApp {
   readonly metrics: MetricsRegistry;
   readonly paymentRegistry: PaymentProviderRegistry;
   readonly emailProvider: EmailProvider;
+  readonly pushTransport: PushTransport;
   readonly routeAuthRegistry: RouteAuthRecord[];
   close(): Promise<void>;
 }
@@ -68,6 +73,8 @@ export interface BuildAppOptions {
   readonly env: ApiEnv;
   readonly pool?: pg.Pool;
   readonly emailProvider?: EmailProvider;
+  readonly printerAdapter?: PrinterAdapter;
+  readonly pushTransport?: PushTransport;
   readonly skipRealtime?: boolean;
 }
 
@@ -250,6 +257,12 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
       resendApiKey: env.RESEND_API_KEY,
     });
 
+  const pushTransport: PushTransport =
+    options.pushTransport ??
+    (env.VAPID_PUBLIC_KEY !== undefined && env.VAPID_PUBLIC_KEY.length > 0 && env.NODE_ENV !== 'test'
+      ? new VapidFetchPushTransport(env.VAPID_PUBLIC_KEY)
+      : new NoopPushTransport());
+
   registerOpsRoutes(fastify, {
     pool,
     redis,
@@ -265,9 +278,11 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   registerPublicCatalogRoutes(fastify, pool, redis);
   registerGuestSessionRoutes(fastify, { pool, env, rateLimiter });
   registerGuestOrderingRoutes(fastify, pool);
-  registerStaffOrderRoutes(fastify, pool);
+  registerGuestPrivacyRoutes(fastify, { pool, env });
+  registerStaffOrderRoutes(fastify, pool, options.printerAdapter);
   registerKdsRoutes(fastify, pool);
-  registerServiceRequestRoutes(fastify, pool);
+  registerServiceRequestRoutes(fastify, pool, pushTransport);
+  registerPushRoutes(fastify, { pool, env });
   registerBillingRoutes(fastify, { pool, env, paymentRegistry, rateLimiter });
   registerReceiptsReviewRoutes(fastify, { pool, env, emailProvider });
   registerEngagementRoutes(fastify, { pool, env, rateLimiter, redis });
@@ -312,6 +327,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     metrics,
     paymentRegistry,
     emailProvider,
+    pushTransport,
     routeAuthRegistry,
     async close() {
       await gameSweeper.stop();
