@@ -33,6 +33,7 @@ export function FloorEditor({
   onMoveTable,
   onRotateQr,
   onOpenQrSheet,
+  onOpenQrPdfSheet,
   onAckRequest,
   onResolveRequest,
   onUpdateTableStatus,
@@ -42,6 +43,7 @@ export function FloorEditor({
   readonly onMoveTable: (tableId: string, x: number, y: number) => Promise<void> | void;
   readonly onRotateQr: (tableId: string) => Promise<void> | void;
   readonly onOpenQrSheet?: () => void;
+  readonly onOpenQrPdfSheet?: () => void;
   readonly onAckRequest?: (requestId: string) => void;
   readonly onResolveRequest?: (requestId: string) => void;
   readonly onUpdateTableStatus?: (tableId: string, status: string) => void;
@@ -53,9 +55,16 @@ export function FloorEditor({
     <section aria-label="Floor editor and QR manager" style={{ display: 'grid', gap: '16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <p style={{ margin: 0 }}>Click a table to adjust coordinates or rotate its QR signing key.</p>
-        <Button variant="secondary" onClick={() => onOpenQrSheet?.()}>
-          Download Printable QR Sheet
-        </Button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Button variant="secondary" onClick={() => onOpenQrSheet?.()}>
+            Download Printable QR Sheet
+          </Button>
+          {onOpenQrPdfSheet !== undefined ? (
+            <Button variant="secondary" onClick={() => { onOpenQrPdfSheet(); }}>
+              Download QR PDF Sheet
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <svg

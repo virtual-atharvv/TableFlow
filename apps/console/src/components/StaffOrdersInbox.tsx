@@ -11,7 +11,9 @@ import { Button } from '@tableflow/ui';
 export interface StaffOrdersInboxProps {
   readonly role: Role;
   readonly orders: readonly StaffOrderView[];
-  readonly onConfirmOrder: (orderId: string) => void;
+  readonly onConfirmOrder: (orderId: string, holdCourses?: readonly number[]) => void;
+  readonly onFireNextCourse?: (orderId: string) => void;
+  readonly onAbandonSession?: (sessionId: string, reason: string) => void;
   readonly onRejectOrder: (orderId: string, reason: string) => void;
   readonly onVoidItem: (orderItemId: string, reason: string) => void;
 }
@@ -20,14 +22,18 @@ export function StaffOrdersInbox({
   role,
   orders,
   onConfirmOrder,
+  onFireNextCourse,
+  onAbandonSession,
   onRejectOrder,
   onVoidItem,
 }: StaffOrdersInboxProps) {
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [holdCourse2, setHoldCourse2] = useState<Record<string, boolean>>({});
   const canConfirm = hasPermission(role, Permission.ORDER_CONFIRM);
   const canReject = hasPermission(role, Permission.ORDER_REJECT);
   const canVoid = hasPermission(role, Permission.ITEM_VOID);
   const canVoidServed = hasPermission(role, Permission.ITEM_VOID_SERVED);
+  const canAbandon = hasPermission(role, Permission.BILL_VOID);
 
   const submittedCount = orders.filter((o) => o.status === 'submitted').length;
 
@@ -110,7 +116,7 @@ export function StaffOrdersInbox({
                           {item.variantName !== null ? ` (${item.variantName})` : ''}
                         </span>
                         <div style={{ fontSize: '0.8rem', color: 'var(--tf-color-text-muted)' }}>
-                          {item.stationName ?? 'Unrouted'} · {item.status}
+                          [Course {item.course}] · {item.stationName ?? 'Unrouted'} · {item.status}
                           {item.notes !== null ? ` · Note: ${item.notes}` : ''}
                         </div>
                       </div>
@@ -145,14 +151,30 @@ export function StaffOrdersInbox({
                   }}
                 >
                   {canConfirm ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        onConfirmOrder(order.id);
-                      }}
-                    >
-                      Confirm &amp; Fire
-                    </Button>
+                    <>
+                      {order.items.some((i) => i.course > 1) ? (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={holdCourse2[order.id] ?? false}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setHoldCourse2((prev) => ({ ...prev, [order.id]: checked }));
+                            }}
+                          />
+                          Hold Course 2+
+                        </label>
+                      ) : null}
+                      <Button
+                        variant="primary"
+                        onClick={() => {
+                          const hold = holdCourse2[order.id] === true ? [2, 3, 4, 5] : undefined;
+                          onConfirmOrder(order.id, hold);
+                        }}
+                      >
+                        Confirm &amp; Fire
+                      </Button>
+                    </>
                   ) : null}
 
                   {canReject ? (
@@ -188,7 +210,36 @@ export function StaffOrdersInbox({
                     </>
                   ) : null}
                 </div>
-              ) : null}
+              ) : (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+                  {canConfirm &&
+                  onFireNextCourse !== undefined &&
+                  ['confirmed', 'in_progress', 'ready'].includes(order.status) &&
+                  order.items.some((i) => i.status === 'pending') ? (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        onFireNextCourse(order.id);
+                      }}
+                    >
+                      Fire Next Course
+                    </Button>
+                  ) : null}
+                  {canAbandon &&
+                  onAbandonSession !== undefined &&
+                  order.status !== 'cancelled' &&
+                  order.status !== 'rejected' ? (
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        onAbandonSession(order.sessionId, 'Walk-out reported by staff');
+                      }}
+                    >
+                      Mark Walk-out
+                    </Button>
+                  ) : null}
+                </div>
+              )}
             </article>
           ))}
         </div>

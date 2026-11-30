@@ -32,6 +32,9 @@ export interface AdminMenuManagerProps {
     isVegetarian: boolean;
     spiceLevel: number;
   }) => Promise<void> | void;
+  readonly onImportCsv?:
+    | ((csv: string) => Promise<{ createdCount: number; updatedCount: number }>)
+    | undefined;
 }
 
 export function AdminMenuManager({
@@ -39,6 +42,7 @@ export function AdminMenuManager({
   categories,
   onToggle86,
   onCreateItem,
+  onImportCsv,
 }: AdminMenuManagerProps) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -49,6 +53,8 @@ export function AdminMenuManager({
   const [newCategoryId, setNewCategoryId] = useState(categories[0]?.id ?? '');
   const [newVeg, setNewVeg] = useState(true);
   const [newSpice, setNewSpice] = useState(1);
+  const [csvText, setCsvText] = useState('');
+  const [csvStatus, setCsvStatus] = useState<string | null>(null);
 
   const filtered = items.filter((item) => {
     if (selectedCategory !== 'all' && item.category_id !== selectedCategory) {
@@ -218,6 +224,47 @@ export function AdminMenuManager({
         </select>
         <Button type="submit">Add Dish</Button>
       </form>
+
+      {onImportCsv !== undefined ? (
+        <div
+          style={{
+            display: 'grid',
+            gap: '8px',
+            padding: '14px',
+            borderRadius: '10px',
+            border: '1px solid var(--tf-color-border)',
+            maxWidth: '560px',
+          }}
+        >
+          <label htmlFor="admin-csv-import" style={{ fontWeight: 600 }}>
+            Bulk Import Menu CSV (sku,name,base_price_minor,currency,is_vegetarian,is_available)
+          </label>
+          <textarea
+            id="admin-csv-import"
+            rows={3}
+            value={csvText}
+            placeholder="sku,name,base_price_minor,currency,is_vegetarian,is_available"
+            onChange={(e) => {
+              setCsvText(e.target.value);
+            }}
+            style={{ padding: '8px', borderRadius: '8px', border: '1px solid var(--tf-color-border)' }}
+          />
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (csvText.trim().length === 0) return;
+                void onImportCsv(csvText.trim()).then((res) => {
+                  setCsvStatus(`Imported ${res.createdCount} created, ${res.updatedCount} updated.`);
+                });
+              }}
+            >
+              Import CSV
+            </Button>
+            {csvStatus !== null ? <span role="status">{csvStatus}</span> : null}
+          </div>
+        </div>
+      ) : null}
 
       <div style={{ display: 'grid', gap: '10px' }}>
         {filtered.map((item) => {

@@ -4,6 +4,7 @@ import {
   hasPermission,
   Permission,
   type BillView,
+  type CashierReconciliation,
   type Role,
   type StaffReviewAlertView,
 } from '@tableflow/shared';
@@ -26,10 +27,12 @@ export interface CashierViewProps {
   readonly bills: readonly CashierBillSummary[];
   readonly selectedBill: BillView | null;
   readonly reviews?: readonly StaffReviewAlertView[];
+  readonly reconciliation?: CashierReconciliation | null;
   readonly onSelectBill?: (billId: string) => void;
   readonly onCaptureCash: (paymentId: string) => void;
   readonly onAdjustBill: (billId: string, kind: 'discount' | 'comp', amountMinor: number, reason: string) => void;
   readonly onRefundPayment: (paymentId: string, amountMinor: number, reason: string) => void;
+  readonly onSubmitReconciliation?: (countedCashMinor: number, notes?: string) => void;
 }
 
 export function CashierView({
@@ -37,20 +40,25 @@ export function CashierView({
   bills,
   selectedBill,
   reviews = [],
+  reconciliation = null,
   onSelectBill,
   onCaptureCash,
   onAdjustBill,
   onRefundPayment,
+  onSubmitReconciliation,
 }: CashierViewProps) {
   const [adjKind, setAdjKind] = useState<'discount' | 'comp'>('discount');
   const [adjRupees, setAdjRupees] = useState('50');
   const [adjReason, setAdjReason] = useState('Goodwill discount');
   const [refundReason, setRefundReason] = useState('Item return / kitchen issue');
+  const [countedCashRupees, setCountedCashRupees] = useState('');
+  const [reconNotes, setReconNotes] = useState('');
 
   const canDiscount = hasPermission(role, Permission.BILL_DISCOUNT);
   const canComp = hasPermission(role, Permission.BILL_COMP);
   const canTakeCash = hasPermission(role, Permission.PAYMENT_TAKE_CASH);
   const canRefund = hasPermission(role, Permission.PAYMENT_REFUND);
+  const canReconcile = hasPermission(role, Permission.REPORTS_VIEW);
 
   const awaitingCashPayments =
     selectedBill?.payments.filter(
@@ -307,6 +315,85 @@ export function CashierView({
               ))}
             </article>
           ))}
+        </section>
+      ) : null}
+
+      {canReconcile && onSubmitReconciliation !== undefined ? (
+        <section
+          aria-label="End-of-Day Cash Reconciliation"
+          style={{
+            border: '1px solid var(--tf-color-border)',
+            borderRadius: '10px',
+            padding: '16px',
+            display: 'grid',
+            gap: '10px',
+            maxWidth: '560px',
+          }}
+        >
+          <h3 style={{ margin: 0 }}>End-of-Day Cash Reconciliation</h3>
+          <div style={{ fontSize: '0.9rem' }}>
+            Expected cash drawer:{' '}
+            <strong>
+              {formatMinorCurrency(reconciliation?.expectedCashMinor ?? totalCashCaptured, selectedBill?.currency ?? 'INR')}
+            </strong>
+            {reconciliation !== null ? (
+              <span>
+                {' '}· Open cash pending:{' '}
+                {formatMinorCurrency(reconciliation.openCashPendingMinor, selectedBill?.currency ?? 'INR')}
+              </span>
+            ) : null}
+          </div>
+          {reconciliation?.latestReconciliation != null ? (
+            <div role="status" style={{ fontSize: '0.85rem', color: 'var(--tf-color-text-muted)' }}>
+              Last count variance:{' '}
+              <strong>
+                {reconciliation.latestReconciliation.varianceMinor >= 0 ? '+' : ''}
+                {formatMinorCurrency(reconciliation.latestReconciliation.varianceMinor, selectedBill?.currency ?? 'INR')}
+              </strong>
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <label htmlFor="cash-counted-rupees" style={{ position: 'absolute', left: '-9999px' }}>
+              Counted cash in rupees
+            </label>
+            <input
+              id="cash-counted-rupees"
+              type="number"
+              min={0}
+              step="0.01"
+              placeholder="Counted cash (₹)"
+              value={countedCashRupees}
+              onChange={(e) => {
+                setCountedCashRupees(e.target.value);
+              }}
+              style={{ minHeight: '44px', padding: '0 10px', width: '160px', borderRadius: '8px', border: '1px solid var(--tf-color-border)' }}
+            />
+            <label htmlFor="cash-recon-notes" style={{ position: 'absolute', left: '-9999px' }}>
+              Reconciliation notes
+            </label>
+            <input
+              id="cash-recon-notes"
+              type="text"
+              placeholder="Shift notes…"
+              value={reconNotes}
+              onChange={(e) => {
+                setReconNotes(e.target.value);
+              }}
+              style={{ minHeight: '44px', padding: '0 10px', width: '180px', borderRadius: '8px', border: '1px solid var(--tf-color-border)' }}
+            />
+            <Button
+              variant="primary"
+              onClick={() => {
+                const parsedRupees = Number(countedCashRupees);
+                if (!Number.isFinite(parsedRupees) || parsedRupees < 0) {
+                  return;
+                }
+                onSubmitReconciliation(Math.round(parsedRupees * 100), reconNotes.trim() || undefined);
+              }}
+            >
+              Submit EOD Cash Count
+            </Button>
+          </div>
         </section>
       ) : null}
     </section>

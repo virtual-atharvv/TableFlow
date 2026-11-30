@@ -3,6 +3,8 @@ import type {
   AdminReportResponse,
   AdminSettingsView,
   BillView,
+  CashierReconciliation,
+  CashierReconciliationRecord,
   EventEnvelope,
   KdsTicketView,
   ServiceRequestView,
@@ -242,11 +244,51 @@ export async function fetchOrders(token: string): Promise<readonly StaffOrderVie
   return res.orders;
 }
 
-export async function confirmOrder(token: string, orderId: string): Promise<void> {
+export async function confirmOrder(
+  token: string,
+  orderId: string,
+  holdCourses?: readonly number[],
+): Promise<void> {
   await consoleFetch(`/v1/orders/${encodeURIComponent(orderId)}/confirm`, {
     method: 'POST',
     token,
-    body: JSON.stringify({}),
+    body: JSON.stringify(holdCourses !== undefined && holdCourses.length > 0 ? { holdCourses } : {}),
+  });
+}
+
+export async function fireOrderCourse(
+  token: string,
+  orderId: string,
+  course?: number,
+): Promise<{ readonly course: number; readonly firedItemCount: number }> {
+  return consoleFetch(`/v1/orders/${encodeURIComponent(orderId)}/courses/fire`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify(course !== undefined ? { course } : {}),
+  });
+}
+
+export async function abandonTableSession(
+  token: string,
+  sessionId: string,
+  reason: string,
+): Promise<{ readonly sessionId: string; readonly status: 'abandoned'; readonly walkoutLossMinor: number }> {
+  return consoleFetch(`/v1/sessions/${encodeURIComponent(sessionId)}/abandon`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function mergeTableSessions(
+  token: string,
+  sourceSessionId: string,
+  targetSessionId: string,
+): Promise<{ readonly sourceSessionId: string; readonly targetSessionId: string }> {
+  return consoleFetch(`/v1/sessions/${encodeURIComponent(sourceSessionId)}/merge`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ targetSessionId }),
   });
 }
 
@@ -317,10 +359,12 @@ export async function fetchCashierData(token: string): Promise<{
   readonly bills: readonly CashierBillSummary[];
   readonly reviews: readonly StaffReviewAlertView[];
   readonly selectedBill: BillView | null;
+  readonly reconciliation: CashierReconciliation | null;
 }> {
-  const [billsRes, reviewsRes] = await Promise.all([
+  const [billsRes, reviewsRes, reconciliation] = await Promise.all([
     consoleFetch<{ items: readonly CashierBillSummary[] }>('/v1/bills', { token }),
     consoleFetch<{ reviews: readonly StaffReviewAlertView[] }>('/v1/reviews', { token }),
+    consoleFetch<CashierReconciliation>('/v1/cashier/reconciliation', { token }).catch(() => null),
   ]);
   const firstId = billsRes.items[0]?.id;
   const selectedBill =
@@ -331,7 +375,50 @@ export async function fetchCashierData(token: string): Promise<{
     bills: billsRes.items,
     reviews: reviewsRes.reviews,
     selectedBill,
+    reconciliation,
   };
+}
+
+export async function submitCashierReconciliation(
+  token: string,
+  countedCashMinor: number,
+  notes?: string,
+): Promise<CashierReconciliationRecord> {
+  return consoleFetch<CashierReconciliationRecord>('/v1/cashier/reconciliation', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({
+      hours: 24,
+      countedCashMinor,
+      ...(notes !== undefined && notes.trim().length > 0 ? { notes: notes.trim() } : {}),
+    }),
+  });
+}
+
+export async function importAdminCatalogCsv(
+  token: string,
+  csv: string,
+  venueId?: string,
+): Promise<{ readonly venueId: string; readonly createdCount: number; readonly updatedCount: number }> {
+  return consoleFetch('/v1/admin/catalog/import', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({
+      csv,
+      ...(venueId !== undefined ? { venueId } : {}),
+    }),
+  });
+}
+
+export async function fetchQrPdfSheetBlob(token: string, venueId?: string): Promise<Blob> {
+  const query = venueId !== undefined ? `&venueId=${encodeURIComponent(venueId)}` : '';
+  const res = await fetch(`${getConsoleApiBaseUrl()}/v1/admin/qr/sheet?format=pdf${query}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new ConsoleApiError(res.status, `Unable to fetch QR PDF (${res.status})`);
+  }
+  return res.blob();
 }
 
 export async function fetchBillDetail(token: string, billId: string): Promise<BillView> {

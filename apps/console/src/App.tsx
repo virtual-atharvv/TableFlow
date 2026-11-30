@@ -7,6 +7,7 @@ import {
   type AdminReportResponse,
   type AdminSettingsView,
   type BillView,
+  type CashierReconciliation,
   type EventEnvelope,
   type KdsTicketView,
   type Role,
@@ -26,6 +27,7 @@ import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
 import { KdsBoard, type KdsStationView } from './components/KdsBoard.js';
 import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
 import {
+  abandonTableSession,
   ackServiceRequest,
   adjustBill,
   captureCashPayment,
@@ -38,11 +40,15 @@ import {
   fetchFloorData,
   fetchKdsData,
   fetchOrders,
+  fetchQrPdfSheetBlob,
+  fireOrderCourse,
   getConsoleApiBaseUrl,
+  importAdminCatalogCsv,
   loadStoredConsoleAuth,
   moveFloorTable,
   refundPayment,
   rejectOrder,
+  submitCashierReconciliation,
   resolveServiceRequest,
   rotateTableQr,
   saveAdminSettings,
@@ -165,6 +171,7 @@ export function ConsoleShell({
   const [bills, setBills] = useState<readonly CashierBillSummary[]>(initialBills);
   const [selectedBill, setSelectedBill] = useState<BillView | null>(initialSelectedBill);
   const [reviews, setReviews] = useState<readonly StaffReviewAlertView[]>(initialReviews);
+  const [reconciliation, setReconciliation] = useState<CashierReconciliation | null>(null);
   const [deals, setDeals] = useState<readonly AdminDealView[]>(initialDeals);
   const [settings, setSettings] = useState<AdminSettingsView | undefined>(initialSettings);
   const [report, setReport] = useState<AdminReportResponse | undefined>(initialReport);
@@ -218,6 +225,7 @@ export function ConsoleShell({
           setBills(c.bills);
           setReviews(c.reviews);
           setSelectedBill(c.selectedBill);
+          setReconciliation(c.reconciliation);
           return;
         }
         if (targetPath === '/admin' && hasPermission(targetRole, Permission.MENU_EDIT)) {
@@ -513,6 +521,17 @@ export function ConsoleShell({
               }
               setTables((prev) => prev.map((t) => (t.id === tableId ? { ...t, status } : t)));
             }}
+            onOpenQrPdfSheet={() => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  const blob = await fetchQrPdfSheetBlob(t, venueId ?? undefined);
+                  if (typeof window !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                    const url = URL.createObjectURL(blob);
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  }
+                });
+              }
+            }}
           />
         ) : activePath === '/admin' && hasPermission(role, Permission.MENU_EDIT) ? (
           <AdminDashboard
@@ -575,29 +594,79 @@ export function ConsoleShell({
               }
               return undefined;
             }}
+            onImportCsv={(csv) => {
+              if (live && auth !== null) {
+                return importAdminCatalogCsv(auth.accessToken, csv, venueId ?? undefined).then(
+                  async (res) => {
+                    await refreshLiveData(auth.accessToken, auth.actor.role, activePath);
+                    return { createdCount: res.createdCount, updatedCount: res.updatedCount };
+                  },
+                );
+              }
+              return Promise.resolve({ createdCount: 0, updatedCount: 0 });
+            }}
           />
         ) : activePath === '/orders' && hasPermission(role, Permission.ORDER_VIEW) ? (
           <StaffOrdersInbox
             role={role}
             orders={orders}
-            onConfirmOrder={(orderId) => {
+            onConfirmOrder={(orderId, holdCourses) => {
               if (live) {
-                void runLiveAction((t) => confirmOrder(t, orderId));
+                void runLiveAction((t) => confirmOrder(t, orderId, holdCourses));
                 return;
               }
+              const holdSet = new Set(holdCourses ?? []);
               setOrders((prev) =>
                 prev.map((o) =>
                   o.id === orderId
                     ? {
                         ...o,
-                        status: 'in_progress',
+                        status: o.items.some((it) => it.status === 'pending' && !holdSet.has(it.course))
+                          ? 'in_progress'
+                          : 'confirmed',
                         items: o.items.map((it) =>
-                          it.status === 'pending' ? { ...it, status: 'fired' } : it,
+                          it.status === 'pending' && !holdSet.has(it.course)
+                            ? { ...it, status: 'fired' }
+                            : it,
                         ),
                       }
                     : o,
                 ),
               );
+            }}
+            onFireNextCourse={(orderId) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  await fireOrderCourse(t, orderId);
+                });
+                return;
+              }
+              setOrders((prev) =>
+                prev.map((o) => {
+                  if (o.id !== orderId) return o;
+                  const nextCourse = o.items
+                    .filter((i) => i.status === 'pending')
+                    .reduce((m, i) => Math.min(m, i.course), Number.POSITIVE_INFINITY);
+                  return {
+                    ...o,
+                    status: 'in_progress',
+                    items: o.items.map((it) =>
+                      it.status === 'pending' && it.course === nextCourse
+                        ? { ...it, status: 'fired' }
+                        : it,
+                    ),
+                  };
+                }),
+              );
+            }}
+            onAbandonSession={(sessionId, reason) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  await abandonTableSession(t, sessionId, reason);
+                });
+                return;
+              }
+              setOrders((prev) => prev.filter((o) => o.sessionId !== sessionId));
             }}
             onRejectOrder={(orderId, reason) => {
               if (live) {
@@ -698,6 +767,7 @@ export function ConsoleShell({
             bills={bills}
             selectedBill={selectedBill}
             reviews={reviews}
+            reconciliation={reconciliation}
             onSelectBill={(billId) => {
               if (live && auth !== null) {
                 void fetchBillDetail(auth.accessToken, billId)
@@ -831,6 +901,54 @@ export function ConsoleShell({
                   ),
                 );
                 return updated;
+              });
+            }}
+            onSubmitReconciliation={(countedCashMinor, notes) => {
+              if (live) {
+                void runLiveAction(async (t) => {
+                  const rec = await submitCashierReconciliation(t, countedCashMinor, notes);
+                  setReconciliation((prev) =>
+                    prev !== null
+                      ? { ...prev, latestReconciliation: rec }
+                      : {
+                          venueId: rec.venueId,
+                          from: rec.fromAt,
+                          to: rec.toAt,
+                          totalsByMethod: [],
+                          expectedCashMinor: rec.expectedCashMinor,
+                          openCashPendingMinor: 0,
+                          totalCapturedMinor: 0,
+                          totalTipMinor: 0,
+                          totalRefundedMinor: 0,
+                          latestReconciliation: rec,
+                        },
+                  );
+                });
+                return;
+              }
+              const nowIso = new Date().toISOString();
+              setReconciliation({
+                venueId: 'local',
+                from: nowIso,
+                to: nowIso,
+                totalsByMethod: [],
+                expectedCashMinor: 0,
+                openCashPendingMinor: 0,
+                totalCapturedMinor: 0,
+                totalTipMinor: 0,
+                totalRefundedMinor: 0,
+                latestReconciliation: {
+                  id: 'recon-local',
+                  venueId: 'local',
+                  submittedByUserId: 'local',
+                  fromAt: nowIso,
+                  toAt: nowIso,
+                  expectedCashMinor: 0,
+                  countedCashMinor,
+                  varianceMinor: countedCashMinor,
+                  notes: notes ?? null,
+                  createdAt: nowIso,
+                },
               });
             }}
           />

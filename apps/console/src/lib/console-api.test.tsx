@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConsoleShell } from '../App.js';
 import {
+  abandonTableSession,
   ackServiceRequest,
   adjustBill,
   captureCashPayment,
@@ -16,8 +17,12 @@ import {
   fetchFloorData,
   fetchKdsData,
   fetchOrders,
+  fetchQrPdfSheetBlob,
+  fireOrderCourse,
   getConsoleApiBaseUrl,
+  importAdminCatalogCsv,
   loadStoredConsoleAuth,
+  mergeTableSessions,
   moveFloorTable,
   refundPayment,
   rejectOrder,
@@ -27,6 +32,7 @@ import {
   saveStoredConsoleAuth,
   staffLogin,
   staffLogout,
+  submitCashierReconciliation,
   syncConsoleRoom,
   toggleAdminItem86,
   transitionKdsItem,
@@ -252,6 +258,19 @@ describe('console-api client & ConsoleShell live mode', () => {
       paymentMethodsEnabled: ['card'],
     });
     await syncConsoleRoom('tok-1', 'venue:v1:orders', 0);
+    await confirmOrder('tok-1', 'ord-1', [2]);
+    await fireOrderCourse('tok-1', 'ord-1', 2);
+    await abandonTableSession('tok-1', 'sess-1', 'Walked out');
+    await mergeTableSessions('tok-1', 'sess-1', 'sess-2');
+    await submitCashierReconciliation('tok-1', 15000, 'Shift close');
+    await importAdminCatalogCsv('tok-1', 'sku,name,base_price_minor\nS1,Tea,5000');
+
+    fetchMock.mockResolvedValueOnce(new Response('%PDF-1.4\n%%EOF\n', { status: 200 }));
+    const pdfBlob = await fetchQrPdfSheetBlob('tok-1', 'v1');
+    expect(pdfBlob.size).toBeGreaterThan(5);
+
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 403 }));
+    await expect(fetchQrPdfSheetBlob('tok-1')).rejects.toBeInstanceOf(ConsoleApiError);
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ detail: 'Denied', code: 'AUTH_FORBIDDEN' }), { status: 403 }),

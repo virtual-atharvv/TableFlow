@@ -572,4 +572,124 @@ describe('ConsoleShell & AdminMenuManager', () => {
     });
     expect(axeAdmin.violations).toEqual([]);
   });
+
+  it('supports Course Hold/Fire, Walk-out ABANDONED, Cashier EOD Cash Reconciliation, CSV Import & QR PDF sheet UI controls cleanly', async () => {
+    // 1. Orders inbox: Hold Course 2+ -> Fire Next Course -> Mark Walk-out
+    const multiCourseOrder = {
+      id: '019372a1-0000-7000-8000-000000000555',
+      venueId: '019372a1-0000-7000-8000-000000000010',
+      sessionId: '019372a1-0000-7000-8000-000000000444',
+      tableId: '019372a1-0000-7000-8000-000000000031',
+      tableCode: 'T01',
+      tableLabel: 'Table 1',
+      number: 'ORD-0555',
+      roundNo: 1,
+      version: 1,
+      status: 'submitted' as const,
+      currency: 'INR',
+      subtotalMinor: 40000,
+      taxMinor: 2000,
+      totalMinor: 42000,
+      placedAt: '2026-11-30T08:00:00.000Z',
+      confirmedAt: null,
+      rejectedReason: null,
+      items: [
+        {
+          id: 'oi-c1',
+          itemId: 'i1',
+          name: 'Soup',
+          variantName: null,
+          qty: 1,
+          unitPriceMinor: 15000,
+          lineTotalMinor: 15000,
+          notes: null,
+          taxRateBps: 500,
+          taxInclusive: false,
+          requiresAgeCheck: false,
+          modifiers: [],
+          allergens: [],
+          status: 'pending' as const,
+          stationId: 'st-1',
+          stationName: 'Hot Kitchen',
+          course: 1,
+          firedAt: null,
+          voidReason: null,
+        },
+        {
+          id: 'oi-c2',
+          itemId: 'i2',
+          name: 'Dessert',
+          variantName: null,
+          qty: 1,
+          unitPriceMinor: 25000,
+          lineTotalMinor: 25000,
+          notes: null,
+          taxRateBps: 500,
+          taxInclusive: false,
+          requiresAgeCheck: false,
+          modifiers: [],
+          allergens: [],
+          status: 'pending' as const,
+          stationId: 'st-2',
+          stationName: 'Cold',
+          course: 2,
+          firedAt: null,
+          voidReason: null,
+        },
+      ],
+    };
+
+    const ordersView = render(
+      <ConsoleShell activePath="/orders" role="manager" initialOrders={[multiCourseOrder]} />,
+    );
+    fireEvent.click(screen.getByLabelText('Hold Course 2+'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Fire/ }));
+    expect(screen.getByRole('button', { name: 'Fire Next Course' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fire Next Course' }));
+    expect(screen.queryByRole('button', { name: 'Fire Next Course' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Walk-out' }));
+    expect(screen.queryByText(/ORD-0555/)).toBeNull();
+    ordersView.unmount();
+
+    // 2. Cashier EOD cash variance submission
+    const cashierView = render(<ConsoleShell activePath="/cashier" role="cashier" />);
+    fireEvent.change(screen.getByLabelText('Counted cash in rupees'), { target: { value: '125.50' } });
+    fireEvent.change(screen.getByLabelText('Reconciliation notes'), { target: { value: 'Till checked' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit EOD Cash Count' }));
+    expect(screen.getByText(/Last count variance:/)).toBeTruthy();
+    cashierView.unmount();
+
+    // 3. Floor QR PDF button & Admin Menu CSV import
+    const floorView = render(
+      <ConsoleShell
+        activePath="/floor"
+        role="manager"
+        initialTables={[
+          {
+            id: 't1',
+            code: 'T01',
+            label: 'Table 1',
+            seats: 4,
+            shape: 'rect',
+            x: 10,
+            y: 10,
+            w: 80,
+            h: 80,
+            status: 'free',
+            qrKeyVersion: 1,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Download QR PDF Sheet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Download QR PDF Sheet' }));
+    floorView.unmount();
+
+    render(<ConsoleShell activePath="/admin" role="manager" initialItems={[]} initialCategories={[{ id: 'c1', name: 'Mains' }]} />);
+    fireEvent.change(screen.getByLabelText(/Bulk Import Menu CSV/), {
+      target: { value: 'sku,name,base_price_minor\nC1,Dal,12000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    expect(await screen.findByText(/Imported 0 created, 0 updated/)).toBeTruthy();
+  });
 });

@@ -55,6 +55,9 @@ export interface AdminDashboardProps {
   }) => Promise<AdminDealView | undefined> | AdminDealView | undefined;
   readonly onSaveSettings?: (patch: AdminSettingsView) => Promise<void> | void;
   readonly onDownloadCsv?: () => void;
+  readonly onImportCsv?:
+    | ((csv: string) => Promise<{ createdCount: number; updatedCount: number }>)
+    | undefined;
 }
 
 type AdminTab = 'menu' | 'deals' | 'reports' | 'settings' | 'audit';
@@ -72,6 +75,7 @@ export function AdminDashboard({
   onCreateDeal,
   onSaveSettings,
   onDownloadCsv,
+  onImportCsv,
 }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('menu');
   const [deals, setDeals] = useState<readonly AdminDealView[]>(initialDeals);
@@ -242,6 +246,7 @@ export function AdminDashboard({
           categories={categories}
           onToggle86={onToggle86}
           onCreateItem={onCreateItem}
+          onImportCsv={onImportCsv}
         />
       ) : null}
 
@@ -396,6 +401,13 @@ export function AdminDashboard({
                 <div>Reviews / Urgent</div>
                 <strong>
                   {initialReport.reviews.avgRating ?? '-'} ★ ({initialReport.reviews.urgentCount} urgent)
+                </strong>
+              </div>
+              <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid var(--tf-color-border)' }}>
+                <div>Walk-outs / Loss</div>
+                <strong>
+                  {initialReport.summary.abandonedSessionsCount ?? initialReport.summary.abandonedBillsCount} /{' '}
+                  {formatMinorCurrency(initialReport.summary.walkoutLossMinor ?? 0, initialReport.currency)}
                 </strong>
               </div>
             </div>
