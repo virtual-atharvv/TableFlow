@@ -104,7 +104,7 @@ async function firePendingOrderItems(
   );
   const holdSet = new Set(params.holdCourses ?? []);
 
-  const [rulesRes, stationsRes, oiRes, orderMetaRes] = await Promise.all([
+  const [rulesRes, stationsRes, oiRes] = await Promise.all([
     client.query<{ id: string; match: RoutingRuleMatch; station_id: string; priority: number }>(
       `SELECT id, match, station_id, priority FROM routing_rules WHERE venue_id = $1 ORDER BY priority ASC`,
       [params.venueId],
@@ -131,14 +131,6 @@ async function firePendingOrderItems(
        JOIN menu_items mi ON mi.id = oi.item_id
        WHERE oi.order_id = $1
        ORDER BY oi.created_at ASC, oi.id ASC`,
-      [params.orderId],
-    ),
-    client.query<{ number: string; table_label: string }>(
-      `SELECT o.number, t.label AS table_label
-       FROM orders o
-       JOIN table_sessions s ON s.id = o.session_id
-       JOIN tables t ON t.id = s.table_id
-       WHERE o.id = $1 LIMIT 1`,
       [params.orderId],
     ),
   ]);
@@ -248,18 +240,26 @@ async function firePendingOrderItems(
   }
 
   if (firedStations.size > 0) {
-    const orderNumber = orderMetaRes.rows[0]?.number ?? params.orderId.slice(-6);
-    const tableLabel = orderMetaRes.rows[0]?.table_label ?? 'Table';
-    const printedAt = new Date();
-    const printJobs: Array<Promise<void>> = [];
-    for (const [stId, items] of stationPrintItems.entries()) {
+    const stationsToPrint = Array.from(stationPrintItems.entries()).filter(([stId]) => {
       const station = stationById.get(stId);
-      if (params.printerAdapter === undefined && (station?.print_target ?? null) === null) {
-        continue;
-      }
-      const adapter = createStationPrinterAdapter(station?.print_target, params.printerAdapter);
-      printJobs.push(
-        adapter
+      return params.printerAdapter !== undefined || (station?.print_target ?? null) !== null;
+    });
+    if (stationsToPrint.length > 0) {
+      const orderMetaRes = await client.query<{ number: string; table_label: string }>(
+        `SELECT o.number, t.label AS table_label
+         FROM orders o
+         JOIN table_sessions s ON s.id = o.session_id
+         JOIN tables t ON t.id = s.table_id
+         WHERE o.id = $1 LIMIT 1`,
+        [params.orderId],
+      );
+      const orderNumber = orderMetaRes.rows[0]?.number ?? params.orderId.slice(-6);
+      const tableLabel = orderMetaRes.rows[0]?.table_label ?? 'Table';
+      const printedAt = new Date();
+      const printJobs = stationsToPrint.map(([stId, items]) => {
+        const station = stationById.get(stId);
+        const adapter = createStationPrinterAdapter(station?.print_target, params.printerAdapter);
+        return adapter
           .printTicket({
             orderId: params.orderId,
             orderNumber,
@@ -269,10 +269,8 @@ async function firePendingOrderItems(
             items,
             printedAt,
           })
-          .catch(() => undefined),
-      );
-    }
-    if (printJobs.length > 0) {
+          .catch(() => undefined);
+      });
       await Promise.allSettled(printJobs);
     }
   }

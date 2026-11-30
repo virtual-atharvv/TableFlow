@@ -206,6 +206,7 @@ test.describe('P1 86-Sync, P2 FloorEditor Persistence & P9 Two-Browser Games E2E
     try {
       await page.goto(t15Url);
       await expect(page.getByText('Smoked Paneer Tikka')).toBeVisible();
+      await expect(page.getByText('0 items')).toBeVisible();
       const firstCookie = (await ctx.cookies()).find((c) => c.name === 'tf_guest')?.value ?? '';
       expect(firstCookie.length).toBeGreaterThan(10);
 
