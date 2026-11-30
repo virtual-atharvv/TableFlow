@@ -83,7 +83,7 @@ async function run(): Promise<void> {
   }
   const ownerToken = login.body.accessToken;
 
-  const floors = await httpJson<{ tables: Array<{ code: string; qrUrl: string | null }> }>(
+  const floors = await httpJson<{ venueId?: string; tables: Array<{ code: string; qrUrl: string | null }> }>(
     `${apiBase}/v1/admin/floors`,
     { headers: { authorization: `Bearer ${ownerToken}` } },
   );
@@ -91,6 +91,7 @@ async function run(): Promise<void> {
   if (t01Qr === undefined || t01Qr === null) {
     throw new Error('Seeded table T01 QR URL not found');
   }
+  const venueId = floors.body.venueId ?? 'spiceco';
   const k = new URL(t01Qr).searchParams.get('k') ?? '';
 
   // Optional live `stripe listen --forward-to` child listener for live CLI forwarding
@@ -99,6 +100,7 @@ async function run(): Promise<void> {
     ['listen', '--forward-to', `${apiBase}/v1/webhooks/stripe`],
     { stdio: 'ignore' },
   );
+  listener.on('error', () => undefined);
 
   try {
     await delay(1500);
@@ -252,23 +254,31 @@ async function run(): Promise<void> {
       throw new Error(`Refund failed: HTTP ${refRes.status}`);
     }
 
-    // 4. Razorpay live test order creation + official SDK webhook signature check
+    // 4. Razorpay live test order creation + official SDK webhook signature check + API delivery
     const rzpOrder = await razorpay.orders.create({
       amount: 10000,
       currency: 'INR',
       receipt: `sbx_${Date.now()}`,
-      notes: { payment_id: paymentId, bill_id: piRes.body.payment.billId, venue_id: 'spiceco' },
+      notes: { payment_id: paymentId, bill_id: piRes.body.payment.billId, venue_id: venueId },
     });
     const rzpBody = JSON.stringify({
       id: `evt_rzp_sbx_${Date.now()}`,
       event: 'payment.captured',
       payload: { payment: { entity: { id: `pay_${Date.now()}`, order_id: rzpOrder.id, amount: 10000, status: 'captured' } } },
     });
-    const rzpSig = createHmac('sha256', razorpaySec.length > 0 ? razorpayWhSec : razorpayWhSec)
+    const rzpSig = createHmac('sha256', razorpayWhSec)
       .update(rzpBody)
       .digest('hex');
     if (validateRazorpaySig !== undefined && !validateRazorpaySig(rzpBody, rzpSig, razorpayWhSec)) {
       throw new Error('Razorpay validateWebhookSignature returned false on HMAC check');
+    }
+    const rzpWh = await httpJson<{ received: boolean }>(`${apiBase}/v1/webhooks/razorpay`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-razorpay-signature': rzpSig },
+      body: rzpBody,
+    });
+    if (rzpWh.status !== 200 || !rzpWh.body.received) {
+      throw new Error(`Razorpay webhook endpoint check failed: HTTP ${rzpWh.status}`);
     }
 
     console.log(
