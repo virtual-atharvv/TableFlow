@@ -232,11 +232,17 @@ export const GuestGameMoveSchema = z.object({
   move: z.record(z.string(), z.unknown()),
 });
 
+export const GameFinishReasonSchema = z.enum(['normal', 'forfeit', 'abandoned']);
+export type GameFinishReasonType = z.infer<typeof GameFinishReasonSchema>;
+
 export const GameRoomViewSchema = z.object({
   id: UuidSchema,
   venueId: UuidSchema,
   gameType: GameTypeSchema,
   status: z.string(),
+  finishReason: GameFinishReasonSchema.nullable().optional(),
+  disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
+  validMoveCount: z.number().int().nonnegative().optional(),
   mode: GameModeSchema,
   seed: z.number().int(),
   players: z.array(
@@ -245,6 +251,8 @@ export const GameRoomViewSchema = z.object({
       tableId: UuidSchema,
       score: z.number().int(),
       result: z.string().nullable(),
+      disconnectedAt: z.string().datetime({ offset: true }).nullable().optional(),
+      disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
     }),
   ),
   state: z.record(z.string(), z.unknown()),

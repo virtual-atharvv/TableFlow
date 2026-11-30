@@ -951,16 +951,19 @@ model Redemption {
 }
 
 model GameRoom {
-  id            String   @id @db.Uuid
-  tenantId      String   @map("tenant_id") @db.Uuid
-  venueId       String   @map("venue_id") @db.Uuid
-  gameType      String   @map("game_type")
-  status        String   @default("lobby")
-  mode          String
-  seed          Int
-  stateSnapshot Json     @default("{}") @map("state_snapshot")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                   String    @id @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  venueId              String    @map("venue_id") @db.Uuid
+  gameType             String    @map("game_type")
+  status               String    @default("lobby")
+  finishReason         String?   @map("finish_reason")
+  disconnectDeadlineAt DateTime? @map("disconnect_deadline_at") @db.Timestamptz(6)
+  validMoveCount       Int       @default(0) @map("valid_move_count")
+  mode                 String
+  seed                 Int
+  stateSnapshot        Json      @default("{}") @map("state_snapshot")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([tenantId])
   @@index([venueId])
@@ -968,13 +971,15 @@ model GameRoom {
 }
 
 model GamePlayer {
-  id            String  @id @db.Uuid
-  tenantId      String  @map("tenant_id") @db.Uuid
-  roomId        String  @map("room_id") @db.Uuid
-  participantId String  @map("participant_id") @db.Uuid
-  tableId       String  @map("table_id") @db.Uuid
-  score         Int     @default(0)
-  result        String?
+  id                   String    @id @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  roomId               String    @map("room_id") @db.Uuid
+  participantId        String    @map("participant_id") @db.Uuid
+  tableId              String    @map("table_id") @db.Uuid
+  score                Int       @default(0)
+  result               String?
+  disconnectedAt       DateTime? @map("disconnected_at") @db.Timestamptz(6)
+  disconnectDeadlineAt DateTime? @map("disconnect_deadline_at") @db.Timestamptz(6)
 
   @@index([tenantId])
   @@index([roomId])

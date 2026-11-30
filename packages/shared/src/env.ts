@@ -34,6 +34,9 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
   S3_PUBLIC_BASE_URL: z.string().url().default('http://localhost:9000/tableflow-media'),
 
   PAYMENT_PROVIDER_DEFAULT: z.enum(['mock', 'stripe', 'razorpay']).default('mock'),
+  GAME_FORFEIT_MS: z.coerce.number().int().min(200).max(300_000).default(30_000),
+  GAME_FORFEIT_MIN_MOVES: z.coerce.number().int().min(0).max(50).default(2),
+  GAME_FORFEIT_PAIR_COOLDOWN_S: z.coerce.number().int().min(0).max(604_800).default(3_600),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   RAZORPAY_KEY_ID: z.string().optional(),

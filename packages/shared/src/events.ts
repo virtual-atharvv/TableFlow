@@ -165,8 +165,19 @@ export const EVENT_PAYLOAD_SCHEMAS = {
   }),
   'receipt.sent': z.object({ receiptId: UuidSchema, paymentId: UuidSchema.nullable() }),
   'game.lobby': z.object({ roomId: UuidSchema, gameType: z.string() }),
-  'game.state': z.object({ roomId: UuidSchema, turn: z.number().int().nonnegative() }),
-  'game.finished': z.object({ roomId: UuidSchema, winnerParticipantId: UuidSchema.nullable() }),
+  'game.state': z.object({
+    roomId: UuidSchema,
+    turn: z.number().int().nonnegative(),
+    event: z.enum(['move', 'started', 'player_disconnected', 'player_reconnected']).optional(),
+    participantId: UuidSchema.optional(),
+    disconnectDeadlineAt: z.string().datetime({ offset: true }).nullable().optional(),
+  }),
+  'game.finished': z.object({
+    roomId: UuidSchema,
+    winnerParticipantId: UuidSchema.nullable(),
+    reason: z.enum(['normal', 'forfeit', 'abandoned']).optional(),
+    pointsAwarded: z.number().int().nonnegative().optional(),
+  }),
   'reward.points_changed': z.object({
     accountId: UuidSchema,
     delta: z.number().int(),

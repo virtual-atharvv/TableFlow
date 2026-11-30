@@ -64,3 +64,4 @@ export * from './tictactoe.js';
 export * from './connect4.js';
 export * from './trivia.js';
 export * from './memory.js';
+export * from './forfeit.js';
