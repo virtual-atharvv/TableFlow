@@ -470,8 +470,8 @@ describe('API Auth, RBAC, Idempotency, Outbox & Socket.IO (real Postgres)', () =
       );
     });
 
-    const flushed = await app.outboxPublisher.flushOnce();
-    expect(flushed).toBeGreaterThanOrEqual(1);
+    // LISTEN/NOTIFY may already flush immediately on COMMIT; ensure flush and assert WS delivery
+    await app.outboxPublisher.flushOnce();
 
     const received = await eventPromise;
     expect(received.id).toBe(outboxId);
