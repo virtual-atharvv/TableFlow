@@ -82,7 +82,7 @@ describe('Step 3 HTTP Security, Abuse Controls, Stored XSS & Public Cache Isolat
       CONSOLE_PUBLIC_URL: 'http://localhost:5173',
       API_PUBLIC_URL: 'http://localhost:4000',
     });
-    const prodApp = await buildApp({ env: prodEnv, disableOutbox: true });
+    const prodApp = await buildApp({ env: prodEnv });
     const createdSessIds: string[] = [];
 
     try {
