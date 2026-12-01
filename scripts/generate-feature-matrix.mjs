@@ -422,9 +422,9 @@ const PROOF_GROUPS = {
   // §15 Observability
   S15_OBS: {
     status: 'BUILT-UNTESTED',
-    code: 'apps/api/src/lib/tracing.ts & apps/api/src/lib/logger.ts:createLogger & apps/api/src/lib/metrics.ts:MetricsRegistry',
-    test: 'apps/api/src/__tests__/crypto-rate.unit.test.ts::tracks W3C traceparent OTel context and validates k-anonymity HIBP PWNED check',
-    notes: 'W3C traceparent + OTLP export + traceId in Pino logs, Prometheus /metrics + alert rules, Sentry PII scrubbing',
+    code: 'apps/api/src/lib/tracing.ts & apps/api/src/lib/logger.ts:createLogger & packages/shared/src/sentry.ts:reportSentryException & infra/alerts/alertmanager.yml',
+    test: 'packages/shared/src/__tests__/sentry.test.ts::parses Sentry DSNs and scrubs PII, headers, emails, and ?k= QR secrets',
+    notes: 'W3C traceparent + OTLP export + traceId in Pino logs, Prometheus /metrics + Alertmanager rules, PII-scrubbed Sentry reporting',
   },
 
   // §16 Testing Strategy
@@ -474,9 +474,9 @@ const PROOF_GROUPS = {
   },
   S22_LAUNCH_OPS: {
     status: 'PARTIAL',
-    code: 'apps/api/src/routes/ops.ts & infra/railway/api.railway.json',
-    test: 'packages/shared/src/__tests__/events-env-i18n.test.ts::parses env variables and throws readable errors when missing',
-    notes: 'CI, staging deploy, live payment test, chaos/restore drill, and ZAP scan execute via GitHub Actions & Railway/Pages',
+    code: 'docs/deploy/DEPLOY.md & .github/workflows/deploy.yml & scripts/post-deploy-smoke.sh & scripts/backup-db-r2.sh & apps/console/src/components/SetupWizard.tsx & apps/guest/src/app/privacy/page.tsx & packages/db/src/bootstrap-owner.ts',
+    test: 'packages/db/src/__tests__/ops-helpers.test.ts::parses CLI flags and validates bootstrap owner/tenant inputs strictly',
+    notes: 'Deploy workflow, smoke checks, R2 backup/restore, owner/tenant CLI, SetupWizard, /privacy page & DEPLOY.md built; CI + staging rehearsal pending execution',
   },
 };
 
