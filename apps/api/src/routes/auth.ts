@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type pg from 'pg';
@@ -614,6 +615,47 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   );
 }
 
-export async function createStaffPasswordHash(plain: string): Promise<string> {
+export async function checkPasswordNotPwned(
+  plain: string,
+  enabled: boolean,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  if (!enabled) {
+    return;
+  }
+  const sha1 = createHash('sha1').update(plain, 'utf8').digest('hex').toUpperCase();
+  const prefix = sha1.slice(0, 5);
+  const suffix = sha1.slice(5);
+  let text: string | null = null;
+  try {
+    const res = await fetchFn(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { 'Add-Padding': 'true' },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (res.ok) {
+      text = await res.text();
+    }
+  } catch {
+    return;
+  }
+  if (text !== null) {
+    for (const line of text.split(/\r?\n/)) {
+      const [candidateSuffix, countStr] = line.split(':');
+      if (candidateSuffix?.trim().toUpperCase() === suffix && Number(countStr ?? '0') > 0) {
+        throw new AppError({
+          code: ErrorCode.VALIDATION_ERROR,
+          httpStatus: 400,
+          message: 'Password appears in known breach databases; choose a unique passphrase',
+        });
+      }
+    }
+  }
+}
+
+export async function createStaffPasswordHash(
+  plain: string,
+  pwnedCheck = false,
+): Promise<string> {
+  await checkPasswordNotPwned(plain, pwnedCheck);
   return hashSecret(plain);
 }

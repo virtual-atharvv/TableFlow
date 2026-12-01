@@ -293,4 +293,34 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     expect(isAllowedCorsOrigin('http://spiceco.tableflow.com', env)).toBe(false);
     expect(isAllowedCorsOrigin(undefined, env)).toBe(false);
   });
+
+  it('tracks W3C traceparent OTel context and validates k-anonymity HIBP PWNED check', async () => {
+    const {
+      parseOrCreateTraceContext,
+      formatTraceparent,
+      enterTraceContext,
+      getActiveTraceContext,
+    } = await import('../lib/tracing.js');
+    const traceId = '0123456789abcdef0123456789abcdef';
+    const parentSpanId = '0123456789abcdef';
+    const ctx = parseOrCreateTraceContext(`00-${traceId}-${parentSpanId}-01`);
+    expect(ctx.traceId).toBe(traceId);
+    expect(ctx.parentSpanId).toBe(parentSpanId);
+    expect(formatTraceparent(ctx)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    enterTraceContext(ctx);
+    expect(getActiveTraceContext()?.traceId).toBe(traceId);
+
+    const { checkPasswordNotPwned } = await import('../routes/auth.js');
+    // SHA-1 of 'Password123!' -> 2D94D14056D8F308339282D301D817D78A367930 -> suffix 14056D8F308339282D301D817D78A367930
+    const { createHash } = await import('node:crypto');
+    const sha1Suffix = createHash('sha1').update('BreachedPass123!', 'utf8').digest('hex').toUpperCase().slice(5);
+    await expect(
+      checkPasswordNotPwned('BreachedPass123!', true, (async () =>
+        new Response(`${sha1Suffix}:42\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:1\r\n`, { status: 200 })) as typeof fetch),
+    ).rejects.toThrow(/breach databases/);
+    await expect(
+      checkPasswordNotPwned('UniqueStrongPassphrase99!', true, (async () =>
+        new Response('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB:5\r\n', { status: 200 })) as typeof fetch),
+    ).resolves.toBeUndefined();
+  });
 });

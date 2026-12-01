@@ -99,6 +99,7 @@ export const OrderSummarySchema = z.object({
   confirmedAt: z.iso.datetime({ offset: true }).nullable(),
   rejectedReason: z.string().nullable(),
   canCancel: z.boolean(),
+  etaMinutes: z.number().int().nonnegative().nullable().optional(),
   items: z.array(OrderItemSummarySchema),
 });
 export type OrderSummary = z.infer<typeof OrderSummarySchema>;
@@ -215,6 +216,15 @@ export const TableMergeSchema = z.object({
   targetSessionId: UuidSchema,
 });
 
+export const TableSplitSchema = z.object({
+  toTableId: UuidSchema,
+  orderItemIds: z.array(UuidSchema).min(1).max(60),
+});
+
+export const SessionTableNoteSchema = z.object({
+  tableNote: z.string().trim().max(240).nullable(),
+});
+
 export const TableStatusUpdateSchema = z.object({
   status: z.enum(['free', 'occupied', 'needs_help', 'paying', 'dirty', 'blocked']),
 });
@@ -301,6 +311,7 @@ export const KdsTicketViewSchema = z.object({
   roundNo: z.number().int().positive(),
   tableCode: z.string(),
   tableLabel: z.string(),
+  tableNote: z.string().nullable().optional(),
   orderStatus: OrderStatusSchema,
   earliestFiredAt: z.iso.datetime({ offset: true }).nullable(),
   allergens: z.array(z.string()),

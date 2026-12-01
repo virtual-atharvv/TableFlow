@@ -199,3 +199,26 @@ export function evaluateItemAllergens(
     matchedAllergens: Array.from(matched).sort(),
   };
 }
+
+export { fuzzyMatchesQuery } from './client.js';
+
+export function describeNextScheduleWindow(
+  rawSchedule: unknown,
+  atUtc: Date,
+  venueTimeZone: string,
+): string | null {
+  const parsed = MenuScheduleSchema.safeParse(rawSchedule ?? {});
+  if (!parsed.success || parsed.data.windows === undefined || parsed.data.windows.length === 0) {
+    return null;
+  }
+  const { dayOfWeek, minutesSinceMidnight } = getVenueLocalClock(atUtc, venueTimeZone);
+  const todayCandidates = parsed.data.windows
+    .filter((w) => w.days.includes(dayOfWeek) && parseHhMmToMinutes(w.start) > minutesSinceMidnight)
+    .sort((a, b) => parseHhMmToMinutes(a.start) - parseHhMmToMinutes(b.start));
+  const nextToday = todayCandidates[0];
+  if (nextToday !== undefined) {
+    return `Available from ${nextToday.start}`;
+  }
+  const firstWindow = parsed.data.windows[0];
+  return firstWindow !== undefined ? `Opens at ${firstWindow.start}` : null;
+}

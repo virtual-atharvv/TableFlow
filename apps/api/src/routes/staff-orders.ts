@@ -19,6 +19,7 @@ import {
   Permission,
   resolveTranslation,
   SessionAbandonSchema,
+  SessionTableNoteSchema,
   StaffAssistedOrderCreateSchema,
   StaffOrderConfirmSchema,
   StaffOrderRejectSchema,
@@ -26,6 +27,7 @@ import {
   StaffOrderViewSchema,
   TableMergeSchema,
   TableSessionStatusSchema,
+  TableSplitSchema,
   TableStatusSchema,
   TableStatusUpdateSchema,
   TableTransferSchema,
@@ -83,7 +85,7 @@ async function resolveVenueScope(
   return first;
 }
 
-async function firePendingOrderItems(
+export async function firePendingOrderItems(
   client: pg.PoolClient,
   params: {
     readonly tenantId: string;
@@ -221,8 +223,14 @@ async function firePendingOrderItems(
     }
   }
 
+  const tableNoteRes = await client.query<{ table_note: string | null }>(
+    `SELECT table_note FROM table_sessions WHERE id = $1 LIMIT 1`,
+    [params.sessionId],
+  );
+  const tableNote = tableNoteRes.rows[0]?.table_note ?? null;
+
   for (const stId of firedStations) {
-    const kdsPayload = JSON.stringify({ orderId: params.orderId, stationId: stId });
+    const kdsPayload = JSON.stringify({ orderId: params.orderId, stationId: stId, tableNote });
     await client.query(
       `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload) VALUES
          ($1, $2, $3, $4, 'kds.ticket.created', $5::jsonb),
@@ -1903,6 +1911,217 @@ export function registerStaffOrderRoutes(
         );
 
         return { id: tbl.id, status: request.body.status };
+      });
+    },
+  );
+
+  typed.patch(
+    '/v1/sessions/:id/note',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.ORDER_VIEW] } },
+      schema: {
+        tags: ['staff-orders'],
+        summary: 'Set or clear table-level kitchen/allergy note surfaced on all KDS tickets',
+        params: z.object({ id: UuidSchema }),
+        body: SessionTableNoteSchema,
+        response: { 200: z.object({ sessionId: UuidSchema, tableNote: z.string().nullable() }) },
+      },
+    },
+    async (request) => {
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
+      return withTenantDb(pool, actor.tenantId, async (client) => {
+        const res = await client.query<{ id: string; venue_id: string }>(
+          `SELECT id, venue_id FROM table_sessions WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const sess = res.rows[0];
+        if (sess === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Session not found' });
+        }
+        if (actor.venueId !== null && sess.venue_id !== actor.venueId) {
+          throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Forbidden venue' });
+        }
+        await client.query(`UPDATE table_sessions SET table_note = $2, updated_at = NOW() WHERE id = $1`, [
+          sess.id,
+          request.body.tableNote,
+        ]);
+        await client.query(
+          `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload)
+           VALUES ($1, $2, $3, $4, 'session.updated', $5::jsonb)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            sess.venue_id,
+            `venue:${sess.venue_id}:expo`,
+            JSON.stringify({ sessionId: sess.id, tableNote: request.body.tableNote }),
+          ],
+        );
+        return { sessionId: sess.id, tableNote: request.body.tableNote };
+      });
+    },
+  );
+
+  typed.post(
+    '/v1/sessions/:id/split',
+    {
+      config: { auth: { kind: 'staff', permissions: [Permission.ORDER_CONFIRM] } },
+      schema: {
+        tags: ['staff-orders'],
+        summary: 'Split selected unpaid items from an active session onto a new table session',
+        params: z.object({ id: UuidSchema }),
+        body: TableSplitSchema,
+        response: {
+          200: z.object({
+            sourceSessionId: UuidSchema,
+            newSessionId: UuidSchema,
+            movedItemCount: z.number().int().positive(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const actor = requireStaff(request, { httpStatus: 401, message: 'Unauthorized' });
+      return withTenantDb(pool, actor.tenantId, async (client) => {
+        const srcRes = await client.query<{ id: string; venue_id: string; locale: string; status: string }>(
+          `SELECT id, venue_id, locale, status FROM table_sessions WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const src = srcRes.rows[0];
+        if (src === undefined) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Source session not found' });
+        }
+        if (actor.venueId !== null && src.venue_id !== actor.venueId) {
+          throw new AppError({ code: ErrorCode.AUTH_FORBIDDEN, httpStatus: 403, message: 'Forbidden venue' });
+        }
+        const dstTblRes = await client.query<{ id: string; venue_id: string; status: string }>(
+          `SELECT id, venue_id, status FROM tables WHERE id = $1 LIMIT 1 FOR UPDATE`,
+          [request.body.toTableId],
+        );
+        const dstTbl = dstTblRes.rows[0];
+        if (dstTbl === undefined || dstTbl.venue_id !== src.venue_id) {
+          throw new AppError({ code: ErrorCode.RESOURCE_NOT_FOUND, httpStatus: 404, message: 'Target table not found in venue' });
+        }
+        if (dstTbl.status !== 'free') {
+          throw new AppError({ code: ErrorCode.CONFLICT_STATE_TRANSITION, httpStatus: 409, message: 'Target table must be free to split into' });
+        }
+
+        const lockedRes = await client.query<{ order_item_id: string }>(
+          `SELECT bl.order_item_id
+           FROM bill_lines bl
+           JOIN payment_allocations pa ON pa.bill_line_id = bl.id
+           JOIN payments p ON p.id = pa.payment_id
+           WHERE bl.order_item_id = ANY($1::uuid[])
+             AND p.status IN ('initiated', 'pending', 'authorized', 'awaiting_cash', 'awaiting_transfer', 'captured', 'partially_refunded')`,
+          [request.body.orderItemIds],
+        );
+        if (lockedRes.rows.length > 0) {
+          throw new AppError({
+            code: ErrorCode.CONFLICT_STATE_TRANSITION,
+            httpStatus: 409,
+            message: 'Cannot split items already paid or locked in an active payment',
+          });
+        }
+
+        const newSessionId = uuidv7();
+        const hostPid = uuidv7();
+        const splitCode = Array.from(randomBytes(4), (b) => '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[b % 32] ?? 'A').join('');
+        await client.query(
+          `INSERT INTO table_sessions (id, tenant_id, venue_id, table_id, code, status, host_participant_id, locale, source)
+           VALUES ($1, $2, $3, $4, $5, 'ordering', $6, $7, 'staff')`,
+          [newSessionId, actor.tenantId, src.venue_id, dstTbl.id, splitCode, hostPid, src.locale],
+        );
+        await client.query(
+          `INSERT INTO session_participants (id, tenant_id, session_id, display_name, is_host)
+           VALUES ($1, $2, $3, 'Split Table', true)`,
+          [hostPid, actor.tenantId, newSessionId],
+        );
+        await client.query(
+          `INSERT INTO carts (id, tenant_id, session_id, version, state)
+           VALUES ($1, $2, $3, 1, 'active')`,
+          [uuidv7(), actor.tenantId, newSessionId],
+        );
+
+        const itemsToMove = await client.query<{
+          id: string;
+          order_id: string;
+          line_total_minor: string;
+          tax_rate_bps: number;
+          tax_inclusive: boolean;
+          currency: string;
+          status: string;
+        }>(
+          `SELECT oi.id, oi.order_id, oi.line_total_minor::text, oi.tax_rate_bps, oi.tax_inclusive, oi.currency, oi.status
+           FROM order_items oi
+           JOIN orders o ON o.id = oi.order_id
+           WHERE oi.id = ANY($1::uuid[]) AND o.session_id = $2 AND oi.status <> 'voided'
+           FOR UPDATE OF oi`,
+          [request.body.orderItemIds, src.id],
+        );
+        if (itemsToMove.rows.length !== request.body.orderItemIds.length) {
+          throw new AppError({ code: ErrorCode.VALIDATION_ERROR, httpStatus: 400, message: 'One or more items do not belong to source session' });
+        }
+
+        const bizDate = new Date().toISOString().slice(0, 10);
+        const newOrderId = uuidv7();
+        const subtotalMinor = itemsToMove.rows.reduce(
+          (sum, it) => sum + computeLineTaxBreakdown(Number(it.line_total_minor), it.tax_rate_bps, it.tax_inclusive).netMinor,
+          0,
+        );
+        const currency = itemsToMove.rows[0]?.currency ?? 'INR';
+        await client.query(
+          `INSERT INTO orders (id, tenant_id, session_id, venue_id, number, business_date, round_no, status, subtotal_minor, currency)
+           VALUES ($1, $2, $3, $4, $5, $6::date, 1, 'confirmed', $7, $8)`,
+          [newOrderId, actor.tenantId, newSessionId, src.venue_id, formatOrderNumber(Math.floor(Date.now() % 900) + 100), bizDate, subtotalMinor, currency],
+        );
+
+        await client.query(`UPDATE order_items SET order_id = $1, updated_at = NOW() WHERE id = ANY($2::uuid[])`, [
+          newOrderId,
+          request.body.orderItemIds,
+        ]);
+        await client.query(`UPDATE tables SET status = 'occupied', updated_at = NOW() WHERE id = $1`, [dstTbl.id]);
+
+        const [srcBill, dstBill] = await Promise.all([
+          syncAndLoadBill(client, { sessionId: src.id, lock: true }),
+          syncAndLoadBill(client, { sessionId: newSessionId, lock: true }),
+        ]);
+
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+           VALUES ($1, $2, $3, 'staff', 'session.split', 'table_session', $4, $5::jsonb, $6)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            actor.userId,
+            src.id,
+            JSON.stringify({ newSessionId, toTableId: dstTbl.id, itemCount: itemsToMove.rows.length }),
+            request.ip,
+          ],
+        );
+        await client.query(
+          `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload) VALUES
+             ($1, $2, $3, $4, 'bill.updated', $5::jsonb),
+             ($6, $2, $3, $7, 'bill.updated', $8::jsonb),
+             ($9, $2, $3, $10, 'table.status_changed', $11::jsonb)`,
+          [
+            uuidv7(),
+            actor.tenantId,
+            src.venue_id,
+            `session:${src.id}`,
+            JSON.stringify({ billId: srcBill.bill.id, version: srcBill.bill.version }),
+            uuidv7(),
+            `session:${newSessionId}`,
+            JSON.stringify({ billId: dstBill.bill.id, version: dstBill.bill.version }),
+            uuidv7(),
+            `venue:${src.venue_id}:floor`,
+            JSON.stringify({ tableId: dstTbl.id, from: 'free', to: 'occupied' }),
+          ],
+        );
+
+        return {
+          sourceSessionId: src.id,
+          newSessionId,
+          movedItemCount: itemsToMove.rows.length,
+        };
       });
     },
   );

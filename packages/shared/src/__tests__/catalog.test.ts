@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeNextScheduleWindow,
   evaluateItemAllergens,
+  fuzzyMatchesQuery,
   isScheduleActive,
   resolveTranslation,
   type ItemAllergenEntry,
@@ -123,5 +125,16 @@ describe('catalog schedule evaluation, translations, and allergens', () => {
       severity: 'contains',
       matchedAllergens: ['sesame'],
     });
+
+    // Typo-tolerant trigram search & upcoming menu window description
+    expect(fuzzyMatchesQuery('pneer', 'Smoked Paneer Tikka', 'Cottage cheese')).toBe(true);
+    expect(fuzzyMatchesQuery('pizza', 'Smoked Paneer Tikka', 'Cottage cheese')).toBe(false);
+    expect(
+      describeNextScheduleWindow(
+        { windows: [{ days: [1], start: '18:00', end: '22:00' }] },
+        new Date('2026-11-30T11:00:00.000Z'),
+        'Asia/Kolkata',
+      ),
+    ).toBe('Available from 18:00');
   });
 });

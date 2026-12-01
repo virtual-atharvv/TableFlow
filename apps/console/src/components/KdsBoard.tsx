@@ -206,7 +206,7 @@ export function KdsBoard({
                   </span>
                 </div>
 
-                {ticket.allergens.length > 0 ? (
+                {ticket.allergens.length > 0 || (ticket.tableNote ?? '').length > 0 ? (
                   <div
                     role="alert"
                     style={{
@@ -219,7 +219,11 @@ export function KdsBoard({
                       fontSize: '0.85rem',
                     }}
                   >
-                    ALLERGY ALERT: {ticket.allergens.join(', ').toUpperCase()}
+                    {ticket.allergens.length > 0
+                      ? `ALLERGY ALERT: ${ticket.allergens.join(', ').toUpperCase()}`
+                      : ''}
+                    {ticket.allergens.length > 0 && (ticket.tableNote ?? '').length > 0 ? ' · ' : ''}
+                    {(ticket.tableNote ?? '').length > 0 ? `TABLE NOTE: ${ticket.tableNote}` : ''}
                   </div>
                 ) : null}
 

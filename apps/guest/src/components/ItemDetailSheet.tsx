@@ -13,6 +13,7 @@ import type { PublicMenuItem, PublicModifierGroup } from '../lib/guest-api';
 interface ItemDetailSheetProps {
   readonly item: PublicMenuItem;
   readonly modifierGroups: readonly PublicModifierGroup[];
+  readonly excludedAllergens?: readonly string[];
   readonly currency: string;
   readonly locale: SupportedLocale;
   readonly onClose: () => void;
@@ -28,6 +29,7 @@ interface ItemDetailSheetProps {
 export function ItemDetailSheet({
   item,
   modifierGroups,
+  excludedAllergens = [],
   currency,
   locale,
   onClose,
@@ -57,6 +59,11 @@ export function ItemDetailSheet({
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [allergenConfirmPending, setAllergenConfirmPending] = useState(false);
+
+  const matchedExcludedAllergens = item.allergens
+    .map((a) => a.code.toLowerCase())
+    .filter((code) => excludedAllergens.some((ex) => ex.toLowerCase() === code));
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -112,6 +119,11 @@ export function ItemDetailSheet({
         return;
       }
     }
+    if (matchedExcludedAllergens.length > 0 && !allergenConfirmPending) {
+      setAllergenConfirmPending(true);
+      return;
+    }
+    setAllergenConfirmPending(false);
     setFormError(null);
     setSubmitting(true);
     try {
@@ -175,12 +187,34 @@ export function ItemDetailSheet({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', fontSize: '0.8rem' }}>
           <span>~{Math.round(item.prepTimeS / 60)} min</span>
           {item.calories !== null ? <span>· {item.calories} kcal</span> : null}
+          {item.requiresAgeCheck ? (
+            <span style={{ fontWeight: 700, color: '#991b1b' }}>
+              · 21+ (ID verification required at service)
+            </span>
+          ) : null}
           {item.allergens.length > 0 ? (
             <span style={{ color: '#9a3412', fontWeight: 600 }}>
               · Allergens: {item.allergens.map((a) => `${a.code}${a.level === 'may_contain' ? ' (traces)' : ''}`).join(', ')}
             </span>
           ) : null}
         </div>
+        {matchedExcludedAllergens.length > 0 ? (
+          <div
+            role="alert"
+            style={{
+              marginTop: '10px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+            }}
+          >
+            Allergen warning: Contains {matchedExcludedAllergens.join(', ')} from your excluded profile.
+          </div>
+        ) : null}
 
         {item.variants.length > 0 ? (
           <fieldset style={{ marginTop: '16px', padding: '12px', borderRadius: '10px', border: '1px solid var(--tf-color-border)' }}>
@@ -284,6 +318,38 @@ export function ItemDetailSheet({
             }}
           />
         </div>
+
+        {allergenConfirmPending ? (
+          <div
+            role="alertdialog"
+            aria-label="Confirm adding allergen-flagged item"
+            style={{
+              marginTop: '10px',
+              padding: '10px',
+              borderRadius: '8px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #dc2626',
+              color: '#991b1b',
+              display: 'grid',
+              gap: '8px',
+            }}
+          >
+            <strong>Confirm adding dish with excluded allergen ({matchedExcludedAllergens.join(', ')})?</strong>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Button variant="danger" onClick={() => void handleSubmit()}>
+                Confirm Add Anyway
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setAllergenConfirmPending(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {formError !== null ? (
           <p role="alert" style={{ color: '#b91c1c', marginTop: '10px', fontSize: '0.9rem' }}>

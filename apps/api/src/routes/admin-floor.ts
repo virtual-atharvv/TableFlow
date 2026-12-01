@@ -436,6 +436,7 @@ export function registerAdminFloorRoutes(
         querystring: z.object({
           venueId: UuidSchema.optional(),
           format: z.enum(['html', 'pdf']).default('html'),
+          template: z.enum(['grid', 'table_tent']).default('grid'),
         }),
       },
     },
@@ -505,9 +506,25 @@ export function registerAdminFloorRoutes(
           .send(pdf);
       }
 
+      const isTableTent = request.query.template === 'table_tent';
       const htmlCards = cards
-        .map(
-          (c) => `
+        .map((c) =>
+          isTableTent
+            ? `
+          <div class="tent-card">
+            <div class="tent-half tent-back">
+              <div class="venue">${escapeHtml(c.venueName)}</div>
+              <div class="label">${escapeHtml(c.label)} (${escapeHtml(c.code)})</div>
+            </div>
+            <div class="fold-line">--- FOLD HERE ---</div>
+            <div class="tent-half tent-front">
+              <div class="venue">${escapeHtml(c.venueName)}</div>
+              <div class="qr">${c.svg}</div>
+              <div class="label">${escapeHtml(c.label)} (${escapeHtml(c.code)})</div>
+              <div class="hint">Scan to view menu, order &amp; pay</div>
+            </div>
+          </div>`
+            : `
           <div class="card">
             <div class="venue">${escapeHtml(c.venueName)}</div>
             <div class="qr">${c.svg}</div>
@@ -521,12 +538,15 @@ export function registerAdminFloorRoutes(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>TableFlow Printable QR Sheet</title>
+<title>TableFlow Printable QR ${isTableTent ? 'Table Tents' : 'Sheet'}</title>
 <style>
   @page { size: A4; margin: 12mm; }
   body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card { border: 2px solid #0f172a; border-radius: 12px; padding: 12px; text-align: center; page-break-inside: avoid; }
+  .grid { display: grid; grid-template-columns: ${isTableTent ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)'}; gap: 16px; }
+  .card, .tent-card { border: 2px solid #0f172a; border-radius: 12px; padding: 12px; text-align: center; page-break-inside: avoid; }
+  .tent-half { padding: 10px 6px; }
+  .tent-back { transform: rotate(180deg); opacity: 0.9; }
+  .fold-line { border-top: 1px dashed #64748b; margin: 8px 0; font-size: 9px; color: #64748b; letter-spacing: 1px; }
   .venue { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
   .label { font-weight: 700; font-size: 18px; margin-top: 6px; }
   .hint { font-size: 11px; color: #475569; margin-top: 4px; }

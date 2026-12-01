@@ -203,9 +203,9 @@ export async function loadReceiptViewById(
     });
   }
 
-  const linesRes =
+  const [linesRes, payRes, rateRes] = await Promise.all([
     row.bill_id !== null
-      ? await client.query<{
+      ? client.query<{
           description: string;
           qty: number;
           amount_minor: string;
@@ -217,11 +217,9 @@ export async function loadReceiptViewById(
            ORDER BY id ASC`,
           [row.bill_id],
         )
-      : { rows: [] };
-
-  const payRes =
+      : Promise.resolve({ rows: [] }),
     row.bill_id !== null
-      ? await client.query<{
+      ? client.query<{
           method: PaymentMethodName;
           amount_minor: string;
           tip_minor: string;
@@ -233,7 +231,25 @@ export async function loadReceiptViewById(
            ORDER BY created_at ASC`,
           [row.bill_id],
         )
-      : { rows: [] };
+      : Promise.resolve({ rows: [] }),
+    row.bill_id !== null
+      ? client.query<{
+          tax_rate_bps: number;
+          taxable_minor: string;
+          tax_minor: string;
+        }>(
+          `SELECT oi.tax_rate_bps,
+                  SUM(bl.amount_minor)::text AS taxable_minor,
+                  SUM(bl.tax_minor)::text AS tax_minor
+           FROM bill_lines bl
+           JOIN order_items oi ON oi.id = bl.order_item_id
+           WHERE bl.bill_id = $1
+           GROUP BY oi.tax_rate_bps
+           ORDER BY oi.tax_rate_bps ASC`,
+          [row.bill_id],
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
 
   return {
     receiptId: row.id,
@@ -253,6 +269,11 @@ export async function loadReceiptViewById(
     discountMinor: Number(row.discount_minor ?? '0'),
     serviceChargeMinor: Number(row.service_charge_minor ?? '0'),
     taxMinor: Number(row.tax_minor ?? '0'),
+    taxBreakdown: rateRes.rows.map((tb) => ({
+      rateBps: tb.tax_rate_bps,
+      taxableMinor: Number(tb.taxable_minor),
+      taxMinor: Number(tb.tax_minor),
+    })),
     tipMinor: Number(row.tip_minor ?? '0'),
     roundingMinor: Number(row.rounding_minor ?? '0'),
     totalMinor: Number(row.total_minor ?? '0'),

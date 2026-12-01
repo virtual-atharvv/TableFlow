@@ -104,4 +104,33 @@ describe('ItemDetailSheet modifier/variant validation & submission', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it('requires explicit confirm dialog for allergen-flagged items and shows 21+ ID check note', async () => {
+    const onClose = vi.fn();
+    const onAdd = vi.fn(async () => undefined);
+    render(
+      <ItemDetailSheet
+        item={{ ...sampleItem, requiresAgeCheck: true }}
+        modifierGroups={groups}
+        excludedAllergens={['sulphites']}
+        currency="INR"
+        locale="en"
+        onClose={onClose}
+        onAdd={onAdd}
+      />,
+    );
+
+    expect(screen.getByText(/21\+ \(ID verification required at service\)/i)).toBeTruthy();
+    expect(screen.getByText(/Allergen warning: Contains sulphites/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/Fresh Mint/i));
+    fireEvent.click(screen.getByRole('button', { name: /Add to cart/i }));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Add Anyway/i }));
+    await waitFor(() => {
+      expect(onAdd).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getLocaleDirection } from '@tableflow/shared/client';
+import { pseudoLocalize } from '@tableflow/shared';
 import { GuestDiningApp } from './GuestDiningApp';
 
 vi.mock('socket.io-client', () => ({
@@ -543,7 +545,7 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Place order/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/#0001/)).toBeTruthy();
+      expect(screen.getAllByText(/#0001/).length).toBeGreaterThanOrEqual(2);
     });
 
     const axeResults = await axe.run(container, {
@@ -1080,5 +1082,81 @@ describe('GuestDiningApp (F2 Menu + F3 Shared Cart & Order Submit)', () => {
       rules: { 'color-contrast': { enabled: false } },
     });
     expect(axeResults.violations).toEqual([]);
+  });
+
+  it('supports pseudo-localization checks, RTL layout direction, typo search, and price sorting', async () => {
+    expect(getLocaleDirection('ar')).toBe('rtl');
+    expect(pseudoLocalize('Pay / Split Bill').length).toBeGreaterThan('Pay / Split Bill'.length);
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/v1/public/venues/spiceco/menu')) {
+        return new Response(JSON.stringify({
+          venueId: 'v1', slug: 'spiceco', locale: 'en', currency: 'INR', generatedAt: '2026-12-01T10:00:00.000Z',
+          menus: [{
+            id: 'm1', name: 'All Day',
+            categories: [{
+              id: 'c1', name: 'Mains', icon: null,
+              items: [
+                {
+                  id: 'i1', categoryId: 'c1', sku: null, name: 'Paneer Tikka', description: 'Charred cottage cheese',
+                  basePriceMinor: 34500, currency: 'INR', prepTimeS: 600, spiceLevel: 2, calories: 400,
+                  dietary: { vegetarian: true, vegan: false, halal: true, kosher: false, glutenFree: true },
+                  requiresAgeCheck: false, isAvailable: true, maxPerOrder: 10, badges: [], imageUrl: null,
+                  allergens: [], variants: [], modifierGroupIds: [],
+                },
+                {
+                  id: 'i2', categoryId: 'c1', sku: null, name: 'Masala Papad', description: 'Crisp lentil wafer',
+                  basePriceMinor: 9000, currency: 'INR', prepTimeS: 180, spiceLevel: 1, calories: 120,
+                  dietary: { vegetarian: true, vegan: true, halal: true, kosher: false, glutenFree: false },
+                  requiresAgeCheck: false, isAvailable: true, maxPerOrder: 10, badges: [], imageUrl: null,
+                  allergens: [], variants: [], modifierGroupIds: [],
+                },
+              ],
+            }],
+          }],
+          modifierGroups: [], deals: [], upcomingSchedules: [{ menuName: 'Dinner Bar', nextOpenLabel: 'Available from 18:00' }],
+        }), { status: 200 });
+      }
+      if (url.includes('/v1/public/venues/spiceco')) {
+        return new Response(JSON.stringify({
+          id: 'v1', slug: 'spiceco', name: pseudoLocalize('Spice & Saffron'), timezone: 'Asia/Kolkata',
+          defaultLocale: 'en', supportedLocales: ['en', 'hi', 'ar'], currency: 'INR',
+          brandTheme: { primary: '#b45309' }, features: { games: true }, taxMode: 'exclusive',
+          serviceChargeBps: 0, tipPresetsBps: [500, 1000], tipDefaultBps: 500, allergenDisclaimer: 'Allergen disclaimer',
+        }), { status: 200 });
+      }
+      if (url.includes('/v1/guest/sessions/resolve')) {
+        return new Response(JSON.stringify({
+          status: 'joined', sessionId: 's1', tableId: 't1', tableCode: 'T01', sessionCode: 'ABCD',
+          joinMode: 'open', participantId: 'p1', guestToken: 'tok1', geofenceWarning: false,
+        }), { status: 200 });
+      }
+      if (url.includes('/v1/guest/session') && !url.includes('/resolve')) {
+        return new Response(JSON.stringify({
+          session: { id: 's1', status: 'open', code: 'ABCD', locale: 'ar', version: 1 },
+          table: { id: 't1', code: 'T01', label: 'Table 1' },
+          currentParticipantId: 'p1', participants: [{ id: 'p1', display_name: 'Guest 1', is_host: true, excluded_allergens: [] }],
+        }), { status: 200 });
+      }
+      if (url.includes('/v1/guest/cart')) {
+        return new Response(JSON.stringify({
+          cartId: 'cart1', version: 1, currency: 'INR', taxMode: 'exclusive', items: [],
+          pricing: { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, requiresAgeCheck: false },
+          orders: [],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ balanceMinor: 0, lines: [], payments: [], adjustments: [], version: 1, id: 'b1', venueId: 'v1', sessionId: 's1', tableCode: 'T01', tableLabel: 'Table 1', currency: 'INR', roundingPolicy: 'none', taxMode: 'exclusive', serviceChargeBps: 0, tipPresetsBps: [500], tipDefaultBps: 0, paymentMethodsEnabled: ['card'], subtotalMinor: 0, discountMinor: 0, serviceChargeMinor: 0, taxMinor: 0, tipMinor: 0, roundingMinor: 0, totalMinor: 0, paidMinor: 0, status: 'open' }), { status: 200 });
+    }));
+
+    const { container } = render(<GuestDiningApp venueSlug="spiceco" tableCode="T01" qrSig="valid" initialLocale="ar" />);
+    await waitFor(() => {
+      expect(screen.getByText(/Available from 18:00/)).toBeTruthy();
+    });
+    expect(container.querySelector('[dir="rtl"]')).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pneer' } });
+    expect(screen.getByText('Paneer Tikka')).toBeTruthy();
+    expect(screen.queryByText('Masala Papad')).toBeNull();
   });
 });

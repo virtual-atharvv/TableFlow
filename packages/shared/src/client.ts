@@ -220,3 +220,48 @@ export function computeRoundUpTipMinor(
   }
   return cleanBaseTip + (roundUpToMinor - remainder);
 }
+
+function buildTrigramsClient(text: string): Set<string> {
+  const normalized = `  ${text.toLowerCase().trim()} `;
+  const set = new Set<string>();
+  for (let i = 0; i <= normalized.length - 3; i += 1) {
+    set.add(normalized.slice(i, i + 3));
+  }
+  return set;
+}
+
+export function fuzzyMatchesQuery(
+  query: string,
+  ...fields: readonly (string | null | undefined)[]
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (q.length === 0) {
+    return true;
+  }
+  const haystack = fields
+    .filter((f): f is string => typeof f === 'string' && f.length > 0)
+    .join(' ')
+    .toLowerCase();
+  if (haystack.includes(q)) {
+    return true;
+  }
+  if (q.length < 3) {
+    return false;
+  }
+  const qTri = buildTrigramsClient(q);
+  const words = haystack.split(/\s+/).filter((w) => w.length >= 2);
+  for (const word of words) {
+    const wTri = buildTrigramsClient(word);
+    let overlap = 0;
+    for (const tri of qTri) {
+      if (wTri.has(tri)) {
+        overlap += 1;
+      }
+    }
+    const union = qTri.size + wTri.size - overlap;
+    if (union > 0 && overlap / union >= 0.25) {
+      return true;
+    }
+  }
+  return false;
+}

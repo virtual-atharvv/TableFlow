@@ -31,6 +31,13 @@ import type { PrinterAdapter } from './lib/printer.js';
 import { NoopPushTransport, type PushTransport, VapidFetchPushTransport } from './lib/push.js';
 import { RateLimiter } from './lib/rate-limit.js';
 import { RedisManager } from './lib/redis.js';
+import {
+  enterTraceContext,
+  exportOtlpSpanIfConfigured,
+  formatTraceparent,
+  getActiveTraceContext,
+  parseOrCreateTraceContext,
+} from './lib/tracing.js';
 import { registerAuthHooks, type RouteAuthRecord } from './plugins/auth.js';
 import { registerIdempotencyHooks } from './plugins/idempotency.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
@@ -107,22 +114,40 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   fastify.setSerializerCompiler(serializerCompiler);
 
   fastify.addHook('onRequest', async (request, reply) => {
+    const traceCtx = parseOrCreateTraceContext(request.headers['traceparent']);
+    enterTraceContext(traceCtx);
     request.correlationId = request.id;
     reply.header('x-correlation-id', request.correlationId);
+    reply.header('x-trace-id', traceCtx.traceId);
+    reply.header('traceparent', formatTraceparent(traceCtx));
     reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   });
 
   fastify.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? request.url;
+    const traceCtx = getActiveTraceContext();
     metrics.recordHttpRequest(request.method, route, reply.statusCode);
     logger.info({
       correlationId: request.correlationId,
+      traceId: traceCtx?.traceId,
       method: request.method,
       route,
       statusCode: reply.statusCode,
       tenantId: request.actor?.tenantId,
       venueId: request.actor?.venueId,
     });
+    exportOtlpSpanIfConfigured(
+      env.OTEL_EXPORTER_OTLP_ENDPOINT,
+      'tableflow-api',
+      `${request.method} ${route}`,
+      traceCtx,
+      {
+        'http.method': request.method,
+        'http.route': route,
+        'http.status_code': reply.statusCode,
+      },
+      reply.statusCode,
+    );
   });
 
   await fastify.register(helmet, {

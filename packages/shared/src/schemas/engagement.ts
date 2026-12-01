@@ -55,6 +55,15 @@ export const PublicReceiptViewSchema = z.object({
   discountMinor: z.number().int().nonnegative(),
   serviceChargeMinor: z.number().int().nonnegative(),
   taxMinor: z.number().int().nonnegative(),
+  taxBreakdown: z
+    .array(
+      z.object({
+        rateBps: z.number().int().nonnegative(),
+        taxableMinor: z.number().int().nonnegative(),
+        taxMinor: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
   tipMinor: z.number().int().nonnegative(),
   roundingMinor: z.number().int(),
   totalMinor: z.number().int().nonnegative(),

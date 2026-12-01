@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import {
   formatMinorCurrency,
+  fuzzyMatchesQuery,
   getLocaleDirection,
   translate,
   uuidv7,
@@ -51,6 +52,7 @@ import {
   makeGuestGameMove,
   optInGuestLoyalty,
   redeemGuestReward,
+  registerGuestPushSubscription,
   removeGuestCartItem,
   resolveTableSession,
   sendServiceRequest,
@@ -155,7 +157,10 @@ export function GuestDiningApp({
   const [search, setSearch] = useState('');
   const [dietary, setDietary] = useState<DietaryFilter>('all');
   const [maxSpice, setMaxSpice] = useState<number>(5);
+  const [sortMode, setSortMode] = useState<'recommended' | 'price_asc' | 'price_desc'>('recommended');
   const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
+  const [allergenDisplayMode, setAllergenDisplayMode] = useState<'hide' | 'flag'>('hide');
+  const [pushOptInDone, setPushOptInDone] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
 
   const [activeItem, setActiveItem] = useState<PublicMenuItem | null>(null);
@@ -697,14 +702,13 @@ export function GuestDiningApp({
 
     return allCategories
       .filter((c) => selectedCategoryId === 'all' || c.id === selectedCategoryId)
-      .map((cat) => ({
-        ...cat,
-        items: cat.items.filter((item) => {
-          if (q.length > 0) {
-            const hay = `${item.name} ${item.description}`.toLowerCase();
-            if (!hay.includes(q)) {
-              return false;
-            }
+      .map((cat) => {
+        const filtered = cat.items.filter((item) => {
+          if (
+            q.length > 0 &&
+            !fuzzyMatchesQuery(q, item.name, item.description, ...item.badges)
+          ) {
+            return false;
           }
           if (dietary === 'veg' && !item.dietary.vegetarian) {
             return false;
@@ -722,16 +726,24 @@ export function GuestDiningApp({
             return false;
           }
           if (
+            allergenDisplayMode === 'hide' &&
             excludedSet.size > 0 &&
             item.allergens.some((a) => excludedSet.has(a.code.toLowerCase()))
           ) {
             return false;
           }
           return true;
-        }),
-      }))
+        });
+        const sorted =
+          sortMode === 'price_asc'
+            ? [...filtered].sort((a, b) => a.basePriceMinor - b.basePriceMinor)
+            : sortMode === 'price_desc'
+              ? [...filtered].sort((a, b) => b.basePriceMinor - a.basePriceMinor)
+              : filtered;
+        return { ...cat, items: sorted };
+      })
       .filter((cat) => cat.items.length > 0);
-  }, [allCategories, dietary, excludedAllergens, maxSpice, search, selectedCategoryId]);
+  }, [allCategories, allergenDisplayMode, dietary, excludedAllergens, maxSpice, search, selectedCategoryId, sortMode]);
 
   const primaryColor =
     typeof venue?.brandTheme['primary'] === 'string' ? venue.brandTheme['primary'] : '#b45309';
@@ -875,8 +887,65 @@ export function GuestDiningApp({
             >
               {translate(locale, 'guest.callWaiter')}
             </Button>
+            {guestToken !== null && typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !pushOptInDone ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void navigator.serviceWorker
+                    .register('/sw.js')
+                    .then(async (reg) => {
+                      const sub = await reg.pushManager.getSubscription();
+                      const json = sub?.toJSON();
+                      if (json?.endpoint !== undefined && json.keys?.['p256dh'] !== undefined && json.keys['auth'] !== undefined) {
+                        await registerGuestPushSubscription(guestToken, {
+                          endpoint: json.endpoint,
+                          keys: { p256dh: json.keys['p256dh'], auth: json.keys['auth'] },
+                        });
+                      }
+                      setPushOptInDone(true);
+                    })
+                    .catch(() => {
+                      setPushOptInDone(true);
+                    });
+                }}
+              >
+                Alerts
+              </Button>
+            ) : null}
           </div>
         </header>
+
+        {cart !== null && cart.orders.length > 0 ? (
+          (() => {
+            const latestOrder = cart.orders[0];
+            if (latestOrder === undefined) {
+              return null;
+            }
+            const etaText =
+              latestOrder.etaMinutes !== undefined && latestOrder.etaMinutes !== null
+                ? ` · ~${latestOrder.etaMinutes} min`
+                : '';
+            return (
+              <div
+                role="status"
+                aria-label="Active order status"
+                style={{
+                  marginTop: '8px',
+                  padding: '8px 12px',
+                  borderRadius: '999px',
+                  backgroundColor: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e3a8a',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                }}
+              >
+                Order {latestOrder.number} · {latestOrder.status.replace('_', ' ')}
+                {etaText}
+              </div>
+            );
+          })()
+        ) : null}
 
         {waiterStatusMsg !== null && !waiterOpen ? (
           <div
@@ -952,6 +1021,25 @@ export function GuestDiningApp({
           {translate(locale, 'guest.allergenDisclaimer')}
         </p>
 
+        {menu !== null && (menu.upcomingSchedules?.length ?? 0) > 0 ? (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+            {menu.upcomingSchedules?.map((s) => (
+              <span
+                key={`${s.menuName}-${s.nextOpenLabel}`}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#f1f5f9',
+                  fontSize: '0.8rem',
+                  color: '#334155',
+                }}
+              >
+                {s.menuName}: {s.nextOpenLabel}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
         {menu !== null && menu.deals.length > 0 ? (
           <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', marginTop: '8px' }}>
             {menu.deals.map((d) => (
@@ -1025,13 +1113,40 @@ export function GuestDiningApp({
                 <option value={1}>Mild (≤1)</option>
               </select>
             </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
+              Sort:
+              <select
+                aria-label="Sort dishes"
+                value={sortMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSortMode(val === 'price_asc' || val === 'price_desc' ? val : 'recommended');
+                }}
+                style={{ minHeight: '44px', borderRadius: '8px', padding: '0 8px' }}
+              >
+                <option value="recommended">Recommended</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+              </select>
+            </label>
           </div>
 
           <details style={{ marginTop: '10px' }}>
             <summary style={{ cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600 }}>
               Exclude allergens ({excludedAllergens.length} selected)
             </summary>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px', alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem' }}>
+                <input
+                  type="checkbox"
+                  checked={allergenDisplayMode === 'flag'}
+                  onChange={(e) => {
+                    setAllergenDisplayMode(e.target.checked ? 'flag' : 'hide');
+                  }}
+                />
+                Flag with warning instead of hiding
+              </label>
               {COMMON_ALLERGENS.map((code) => {
                 const active = excludedAllergens.includes(code);
                 return (
@@ -1258,6 +1373,7 @@ export function GuestDiningApp({
         <ItemDetailSheet
           item={activeItem}
           modifierGroups={menu.modifierGroups}
+          excludedAllergens={excludedAllergens}
           currency={venue?.currency ?? 'INR'}
           locale={locale === 'hi' ? 'hi' : 'en'}
           onClose={() => { setActiveItem(null); }}

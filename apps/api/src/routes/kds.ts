@@ -331,6 +331,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
           order_status: KdsTicketView['orderStatus'];
           table_code: string;
           table_label: string;
+          table_note: string | null;
         }>(
           `SELECT oi.id, oi.order_id, oi.item_id, oi.name_snapshot, oi.variant_name,
                   oi.qty, oi.status, oi.station_id, st.name AS station_name,
@@ -341,7 +342,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
                     ARRAY[]::text[]
                   ) AS modifiers,
                   o.number AS order_number, o.round_no, o.status AS order_status,
-                  t.code AS table_code, t.label AS table_label
+                  t.code AS table_code, t.label AS table_label, ts.table_note
            FROM order_items oi
            JOIN orders o ON o.id = oi.order_id
            JOIN table_sessions ts ON ts.id = o.session_id
@@ -366,6 +367,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
             roundNo: number;
             tableCode: string;
             tableLabel: string;
+            tableNote: string | null;
             orderStatus: KdsTicketView['orderStatus'];
             earliestFiredAt: string | null;
             allergens: Set<string>;
@@ -383,6 +385,7 @@ export function registerKdsRoutes(app: FastifyInstance, pool: pg.Pool): void {
               roundNo: r.round_no,
               tableCode: r.table_code,
               tableLabel: r.table_label,
+              tableNote: r.table_note,
               orderStatus: r.order_status,
               earliestFiredAt: firedIso,
               allergens: new Set<string>(),

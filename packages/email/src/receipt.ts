@@ -40,6 +40,9 @@ export function generateReceiptPdfBuffer(receipt: PublicReceiptView): Buffer {
       ? [`Service Charge: ${formatMinorCurrency(receipt.serviceChargeMinor, receipt.currency)}`]
       : []),
     `Tax: ${formatMinorCurrency(receipt.taxMinor, receipt.currency)}`,
+    ...(receipt.taxBreakdown ?? []).map(
+      (tb) => `  GST/VAT @ ${(tb.rateBps / 100).toFixed(2).replace(/\.00$/, '')}%: ${formatMinorCurrency(tb.taxMinor, receipt.currency)}`,
+    ),
     ...(receipt.tipMinor > 0
       ? [`Tip: ${formatMinorCurrency(receipt.tipMinor, receipt.currency)}`]
       : []),
@@ -187,7 +190,7 @@ export function renderReceiptEmail(
         <tr><td>${escapeHtml(L.subtotal)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.subtotalMinor, receipt.currency))}</td></tr>
         ${receipt.discountMinor > 0 ? `<tr><td>${escapeHtml(L.discount)}</td><td align="right">-${escapeHtml(formatMinorCurrency(receipt.discountMinor, receipt.currency))}</td></tr>` : ''}
         ${receipt.serviceChargeMinor > 0 ? `<tr><td>${escapeHtml(L.serviceCharge)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.serviceChargeMinor, receipt.currency))}</td></tr>` : ''}
-        <tr><td>${escapeHtml(L.tax)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.taxMinor, receipt.currency))}</td></tr>
+        <tr><td>${escapeHtml(L.tax)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.taxMinor, receipt.currency))}</td></tr>${(receipt.taxBreakdown ?? []).map((tb) => `\n        <tr><td style="font-size:12px;color:#475569;padding-left:10px;">GST/VAT ${(tb.rateBps / 100).toFixed(2).replace(/\.00$/, '')}%</td><td align="right" style="font-size:12px;color:#475569;">${escapeHtml(formatMinorCurrency(tb.taxMinor, receipt.currency))}</td></tr>`).join('')}
         ${receipt.tipMinor > 0 ? `<tr><td>${escapeHtml(L.tip)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.tipMinor, receipt.currency))}</td></tr>` : ''}
         ${receipt.roundingMinor !== 0 ? `<tr><td>${escapeHtml(L.rounding)}</td><td align="right">${escapeHtml(formatMinorCurrency(receipt.roundingMinor, receipt.currency))}</td></tr>` : ''}
         <tr><td style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">${escapeHtml(L.total)}</td><td align="right" style="padding-top:8px;font-weight:700;border-top:1px solid #cbd5e1;">${escapeHtml(formatMinorCurrency(receipt.totalMinor, receipt.currency))}</td></tr>
@@ -220,6 +223,9 @@ export function renderReceiptEmail(
       ? [`${L.serviceCharge}: ${formatMinorCurrency(receipt.serviceChargeMinor, receipt.currency)}`]
       : []),
     `${L.tax}: ${formatMinorCurrency(receipt.taxMinor, receipt.currency)}`,
+    ...(receipt.taxBreakdown ?? []).map(
+      (tb) => `  - ${(tb.rateBps / 100).toFixed(2).replace(/\.00$/, '')}%: ${formatMinorCurrency(tb.taxMinor, receipt.currency)}`,
+    ),
     ...(receipt.tipMinor > 0
       ? [`${L.tip}: ${formatMinorCurrency(receipt.tipMinor, receipt.currency)}`]
       : []),

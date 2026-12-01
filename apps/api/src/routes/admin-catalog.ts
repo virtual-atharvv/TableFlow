@@ -627,13 +627,22 @@ export function registerAdminCatalogRoutes(
       config: { auth: { kind: 'staff', permissions: [Permission.MENU_EDIT] } },
       schema: {
         tags: ['admin-catalog'],
-        summary: 'Create media metadata & presigned upload target (max 8 MB)',
+        summary: 'Create media metadata & presigned upload target (max 8 MB) with AVIF/WebP derivatives',
         body: AdminMediaUploadIntentSchema,
         response: {
           201: z.object({
             mediaId: UuidSchema,
             storageKey: z.string(),
             maxBytes: z.number().int(),
+            altText: z.string().nullable(),
+            derivatives: z.array(
+              z.object({
+                size: z.enum(['sm', 'md', 'lg']),
+                width: z.number().int().positive(),
+                format: z.enum(['avif', 'webp']),
+                storageKey: z.string(),
+              }),
+            ),
           }),
         },
       },
@@ -643,11 +652,25 @@ export function registerAdminCatalogRoutes(
       const mediaId = uuidv7();
       const safeName = request.body.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
       const storageKey = `uploads/${actor.tenantId}/${mediaId}-${safeName}`;
+      const baseKey = storageKey.replace(/\.[^.]+$/, '');
+      const sizes = [
+        { size: 'sm' as const, width: 320 },
+        { size: 'md' as const, width: 640 },
+        { size: 'lg' as const, width: 1200 },
+      ];
+      const derivatives = sizes.flatMap((s) =>
+        (['avif', 'webp'] as const).map((format) => ({
+          size: s.size,
+          width: s.width,
+          format,
+          storageKey: `${baseKey}-${s.width}w.${format}`,
+        })),
+      );
 
       await withTenantDb(pool, actor.tenantId, async (client) => {
         await client.query(
-          `INSERT INTO media (id, tenant_id, storage_key, mime, w, h)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
+          `INSERT INTO media (id, tenant_id, storage_key, mime, w, h, variants)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
           [
             mediaId,
             actor.tenantId,
@@ -655,6 +678,10 @@ export function registerAdminCatalogRoutes(
             request.body.mime,
             request.body.width ?? null,
             request.body.height ?? null,
+            JSON.stringify({
+              altText: request.body.altText ?? null,
+              derivatives,
+            }),
           ],
         );
       });
@@ -663,6 +690,8 @@ export function registerAdminCatalogRoutes(
         mediaId,
         storageKey,
         maxBytes: 8 * 1024 * 1024,
+        altText: request.body.altText ?? null,
+        derivatives,
       });
     },
   );

@@ -110,6 +110,14 @@ export const PublicMenuResponseSchema = z.object({
       autoApply: z.boolean(),
     }),
   ),
+  upcomingSchedules: z
+    .array(
+      z.object({
+        menuName: z.string(),
+        nextOpenLabel: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type PublicMenuItem = z.infer<typeof PublicMenuItemSchema>;
 export type PublicModifierGroup = z.infer<typeof PublicMenuResponseSchema>['modifierGroups'][number];
@@ -195,6 +203,7 @@ export const AdminMediaUploadIntentSchema = z.object({
   sizeBytes: z.number().int().min(1).max(8 * 1024 * 1024),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
+  altText: z.string().trim().max(240).optional(),
 });
 
 export type PublicVenueResponse = z.infer<typeof PublicVenueResponseSchema>;

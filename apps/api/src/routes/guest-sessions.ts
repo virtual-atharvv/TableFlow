@@ -248,8 +248,29 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
           }
         }
 
+        const [recentClosedRes, scanDiversityRes] = await Promise.all([
+          client.query<{ id: string }>(
+            `SELECT id FROM table_sessions
+             WHERE table_id = $1 AND status = 'closed' AND closed_at > NOW() - INTERVAL '120 seconds'
+             LIMIT 1`,
+            [table.id],
+          ),
+          client.query<{ distinct_devices: number }>(
+            `SELECT COUNT(DISTINCT sp.device_fingerprint_hash)::int AS distinct_devices
+             FROM session_participants sp
+             JOIN table_sessions ts ON ts.id = sp.session_id
+             WHERE ts.table_id = $1
+               AND sp.joined_at > NOW() - INTERVAL '10 minutes'`,
+            [table.id],
+          ),
+        ]);
+        const hasRecentClosedSession = recentClosedRes.rows[0] !== undefined;
+        const staleQrWarning = (scanDiversityRes.rows[0]?.distinct_devices ?? 0) >= 6;
+
         const joinMode = SessionJoinModeSchema.parse(
-          geofenceWarning ? 'staff_code' : (venue.session_join_mode ?? 'open'),
+          geofenceWarning || hasRecentClosedSession || staleQrWarning
+            ? 'staff_code'
+            : (venue.session_join_mode ?? 'open'),
         );
 
         // Concurrency-safe creation via partial unique index + SAVEPOINT

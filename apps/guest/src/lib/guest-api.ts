@@ -563,3 +563,14 @@ export async function eraseGuestPrivacyData(token: string): Promise<{
     body: JSON.stringify({}),
   });
 }
+
+export async function registerGuestPushSubscription(
+  token: string,
+  sub: { readonly endpoint: string; readonly keys: { readonly p256dh: string; readonly auth: string } },
+): Promise<{ readonly id: string; readonly sessionId: string; readonly actorKind: 'guest' }> {
+  return apiFetch('/v1/guest/push/subscriptions', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(sub),
+  });
+}

@@ -26,6 +26,7 @@ import {
 import { GuestCartStateResponseSchema, GuestCartValidateResponseSchema, GuestOrderCreateSchema, OrderSummarySchema } from '@tableflow/shared';
 import { withTenantDb } from '@tableflow/db';
 import { requireGuest } from '../plugins/auth.js';
+import { firePendingOrderItems } from './staff-orders.js';
 
 interface LoadedCartLine {
   readonly cartItemId: string;
@@ -546,30 +547,48 @@ async function loadSessionOrders(
   }
 
   const orderIds = ordersRes.rows.map((o) => o.id);
-  const itemsRes = await client.query<{
-    id: string;
-    order_id: string;
-    item_id: string;
-    name_snapshot: string;
-    variant_name: string | null;
-    qty: number;
-    unit_price_minor: string;
-    line_total_minor: string;
-    tax_rate_bps: number;
-    tax_inclusive: boolean;
-    status: z.infer<typeof OrderSummarySchema>['items'][number]['status'];
-    requires_age_check: boolean;
-    allergen_snapshot: string[];
-    notes: string | null;
-  }>(
-    `SELECT id, order_id, item_id, name_snapshot, variant_name, qty,
-            unit_price_minor::text, line_total_minor::text, tax_rate_bps,
-            tax_inclusive, status, requires_age_check, allergen_snapshot, notes
-     FROM order_items
-     WHERE order_id = ANY($1::uuid[])
-     ORDER BY created_at ASC, id ASC`,
-    [orderIds],
-  );
+  const [itemsRes, queueRes] = await Promise.all([
+    client.query<{
+      id: string;
+      order_id: string;
+      item_id: string;
+      name_snapshot: string;
+      variant_name: string | null;
+      qty: number;
+      unit_price_minor: string;
+      line_total_minor: string;
+      tax_rate_bps: number;
+      tax_inclusive: boolean;
+      status: z.infer<typeof OrderSummarySchema>['items'][number]['status'];
+      requires_age_check: boolean;
+      allergen_snapshot: string[];
+      notes: string | null;
+      station_id: string | null;
+      prep_target_s: number;
+    }>(
+      `SELECT id, order_id, item_id, name_snapshot, variant_name, qty,
+              unit_price_minor::text, line_total_minor::text, tax_rate_bps,
+              tax_inclusive, status, requires_age_check, allergen_snapshot, notes,
+              station_id, prep_target_s
+       FROM order_items
+       WHERE order_id = ANY($1::uuid[])
+       ORDER BY created_at ASC, id ASC`,
+      [orderIds],
+    ),
+    client.query<{ station_id: string | null; queued_count: number }>(
+      `SELECT oi.station_id, COUNT(*)::int AS queued_count
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.venue_id = (SELECT venue_id FROM table_sessions WHERE id = $1 LIMIT 1)
+         AND oi.status IN ('fired', 'preparing')
+       GROUP BY oi.station_id`,
+      [sessionId],
+    ),
+  ]);
+  const loadByStation = new Map<string, number>();
+  for (const q of queueRes.rows) {
+    loadByStation.set(q.station_id ?? 'expo', q.queued_count);
+  }
 
   const oiIds = itemsRes.rows.map((oi) => oi.id);
   const modsRes =
@@ -594,6 +613,7 @@ async function loadSessionOrders(
   }
 
   const itemsByOrder = new Map<string, OrderSummary['items']>();
+  const etaSecondsByOrder = new Map<string, number>();
   for (const oi of itemsRes.rows) {
     const arr = itemsByOrder.get(oi.order_id) ?? [];
     arr.push({
@@ -613,6 +633,12 @@ async function loadSessionOrders(
       modifiers: modsByOi.get(oi.id) ?? [],
     });
     itemsByOrder.set(oi.order_id, arr);
+    const stationBacklog = loadByStation.get(oi.station_id ?? 'expo') ?? 0;
+    const itemEtaS = oi.prep_target_s + Math.min(20, stationBacklog) * 120;
+    etaSecondsByOrder.set(
+      oi.order_id,
+      Math.max(etaSecondsByOrder.get(oi.order_id) ?? 0, itemEtaS),
+    );
   }
 
   return ordersRes.rows.map((o) => {
@@ -629,6 +655,8 @@ async function loadSessionOrders(
       taxMinor += b.taxMinor;
       totalMinor += b.grossMinor;
     }
+    const isActiveOrder = o.status === 'submitted' || o.status === 'confirmed' || o.status === 'in_progress';
+    const rawEtaS = etaSecondsByOrder.get(o.id) ?? 600;
     return {
       id: o.id,
       number: o.number,
@@ -642,6 +670,7 @@ async function loadSessionOrders(
       confirmedAt: o.confirmed_at?.toISOString() ?? null,
       rejectedReason: o.rejected_reason,
       canCancel: o.status === 'submitted',
+      etaMinutes: isActiveOrder ? Math.max(1, Math.ceil(rawEtaS / 60)) : null,
       items,
     };
   });
@@ -1394,20 +1423,83 @@ export function registerGuestOrderingRoutes(app: FastifyInstance, pool: pg.Pool)
           );
         }
 
+        // Auto-accept evaluation with optional value threshold & category allowlist
+        let finalStatus: z.infer<typeof OrderSummarySchema>['status'] = 'submitted';
+        let confirmedAt: Date | null = null;
+        const vsRes = await client.query<{ order_mode: string; features: Record<string, unknown> | null }>(
+          `SELECT order_mode, features FROM venue_settings WHERE venue_id = $1 LIMIT 1`,
+          [guest.venueId],
+        );
+        const vsRow = vsRes.rows[0];
+        if (vsRow?.order_mode === 'auto_accept') {
+          const feat = vsRow.features ?? {};
+          const maxAutoMinor =
+            typeof feat['autoAcceptMaxMinor'] === 'number' ? feat['autoAcceptMaxMinor'] : null;
+          const allowedCategoryIds = Array.isArray(feat['autoAcceptCategoryIds'])
+            ? feat['autoAcceptCategoryIds'].filter((c): c is string => typeof c === 'string')
+            : null;
+          let categoriesOk = true;
+          if (allowedCategoryIds !== null && allowedCategoryIds.length > 0 && computed.lines.length > 0) {
+            const orderedCatRes = await client.query<{ category_id: string }>(
+              `SELECT category_id FROM menu_items WHERE id = ANY($1::uuid[])`,
+              [computed.lines.map((l) => l.itemId)],
+            );
+            const allowedSet = new Set(allowedCategoryIds);
+            categoriesOk = orderedCatRes.rows.every((r) => allowedSet.has(r.category_id));
+          }
+          const withinValueThreshold =
+            maxAutoMinor === null || computed.pricing.totalMinor <= maxAutoMinor;
+          if (categoriesOk && withinValueThreshold) {
+            const confTrans = transitionOrder('submitted', { type: 'CONFIRM' });
+            if (confTrans.ok) {
+              finalStatus = confTrans.state;
+              const updConf = await client.query<{ confirmed_at: Date }>(
+                `UPDATE orders SET status = $2, confirmed_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING confirmed_at`,
+                [orderId, finalStatus],
+              );
+              confirmedAt = updConf.rows[0]?.confirmed_at ?? new Date();
+              await firePendingOrderItems(client, {
+                tenantId: guest.tenantId,
+                venueId: guest.venueId,
+                sessionId: guest.sessionId,
+                orderId,
+              });
+              await client.query(
+                `INSERT INTO order_events (id, tenant_id, order_id, actor_id, actor_type, event_type, from_state, to_state)
+                 VALUES ($1, $2, $3, NULL, 'system', 'order.confirmed', 'submitted', 'confirmed')`,
+                [uuidv7(), guest.tenantId, orderId],
+              );
+              await client.query(
+                `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload)
+                 VALUES ($1, $2, $3, $4, 'order.confirmed', $5::jsonb)`,
+                [
+                  uuidv7(),
+                  guest.tenantId,
+                  guest.venueId,
+                  `session:${guest.sessionId}`,
+                  JSON.stringify({ orderId, sessionId: guest.sessionId, number: orderNumber, autoAccepted: true }),
+                ],
+              );
+            }
+          }
+        }
+
+        const maxPrepS = computed.lines.reduce((mx, l) => Math.max(mx, l.prepTimeS), 300);
         const placedAt = orderInsert.rows[0]?.placed_at ?? new Date();
         return {
           id: orderId,
           number: orderNumber,
           roundNo,
-          status: 'submitted' as const,
+          status: finalStatus,
           subtotalMinor: computed.pricing.subtotalMinor,
           taxMinor: computed.pricing.taxMinor,
           totalMinor: computed.pricing.totalMinor,
           currency: computed.currency,
           placedAt: placedAt.toISOString(),
-          confirmedAt: null,
+          confirmedAt: confirmedAt?.toISOString() ?? null,
           rejectedReason: null,
-          canCancel: true,
+          canCancel: finalStatus === 'submitted',
+          etaMinutes: Math.max(1, Math.ceil(maxPrepS / 60)),
           items: createdItems,
         };
       });

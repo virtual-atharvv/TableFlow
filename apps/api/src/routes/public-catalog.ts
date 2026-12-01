@@ -4,7 +4,9 @@ import type pg from 'pg';
 import { z } from 'zod';
 import {
   AppError,
+  describeNextScheduleWindow,
   ErrorCode,
+  fuzzyMatchesQuery,
   isScheduleActive,
   PublicMenuResponseSchema,
   PublicVenueResponseSchema,
@@ -28,6 +30,9 @@ const MenuQuerySchema = z.object({
   dietary: z.enum(['veg', 'vegan', 'halal', 'gluten_free']).optional(),
   excludeAllergens: z.string().max(200).optional(),
   maxSpice: z.coerce.number().int().min(0).max(5).optional(),
+  minPriceMinor: z.coerce.number().int().nonnegative().optional(),
+  maxPriceMinor: z.coerce.number().int().nonnegative().optional(),
+  sort: z.enum(['recommended', 'price_asc', 'price_desc', 'popularity']).default('recommended'),
   at: z.iso.datetime({ offset: true }).optional(),
 });
 
@@ -158,13 +163,17 @@ export function registerPublicCatalogRoutes(
     },
     async (request, reply) => {
       const { slug } = request.params;
-      const { lang, q, dietary, excludeAllergens, maxSpice, at } = request.query;
+      const { lang, q, dietary, excludeAllergens, maxSpice, minPriceMinor, maxPriceMinor, sort, at } =
+        request.query;
       const evalAt = at !== undefined ? new Date(at) : new Date();
       const cacheEligible =
         q === undefined &&
         dietary === undefined &&
         excludeAllergens === undefined &&
         maxSpice === undefined &&
+        minPriceMinor === undefined &&
+        maxPriceMinor === undefined &&
+        sort === 'recommended' &&
         at === undefined;
 
       const respondWithMenu = (entry: CachedMenuEntry) => {
@@ -247,11 +256,18 @@ export function registerPublicCatalogRoutes(
         const activeMenus = menusRes.rows.filter((m) =>
           isScheduleActive(m.schedule, evalAt, venue.timezone),
         );
+        const upcomingSchedules = menusRes.rows
+          .filter((m) => !isScheduleActive(m.schedule, evalAt, venue.timezone))
+          .map((m) => {
+            const label = describeNextScheduleWindow(m.schedule, evalAt, venue.timezone);
+            return label !== null ? { menuName: m.name, nextOpenLabel: label } : null;
+          })
+          .filter((entry): entry is { menuName: string; nextOpenLabel: string } => entry !== null);
         const activeMenuIds = activeMenus.map((m) => m.id);
 
-        const catsRes =
+        const [catsRes, trgmMatchRes, popRes] = await Promise.all([
           activeMenuIds.length > 0
-            ? await client.query<{
+            ? client.query<{
                 id: string;
                 menu_id: string;
                 name: string;
@@ -264,7 +280,38 @@ export function registerPublicCatalogRoutes(
                  ORDER BY sort ASC, name ASC`,
                 [activeMenuIds],
               )
-            : { rows: [] };
+            : Promise.resolve({ rows: [] }),
+          searchQ.length > 0
+            ? client
+                .query<{ item_id: string }>(
+                  `SELECT DISTINCT it.item_id
+                   FROM item_translations it
+                   JOIN menu_items mi ON mi.id = it.item_id
+                   WHERE mi.venue_id = $1
+                     AND mi.deleted_at IS NULL
+                     AND (
+                       similarity(LOWER(it.name), $2) >= 0.2
+                       OR it.name ILIKE '%' || $2 || '%'
+                       OR it.description ILIKE '%' || $2 || '%'
+                     )`,
+                  [venue.id, searchQ],
+                )
+                .catch(() => ({ rows: [] as Array<{ item_id: string }> }))
+            : Promise.resolve({ rows: [] as Array<{ item_id: string }> }),
+          sort === 'popularity'
+            ? client
+                .query<{ item_id: string; qty_sum: string }>(
+                  `SELECT oi.item_id, COALESCE(SUM(oi.qty), 0)::text AS qty_sum
+                   FROM order_items oi
+                   WHERE oi.venue_id = $1
+                   GROUP BY oi.item_id`,
+                  [venue.id],
+                )
+                .catch(() => ({ rows: [] as Array<{ item_id: string; qty_sum: string }> }))
+            : Promise.resolve({ rows: [] as Array<{ item_id: string; qty_sum: string }> }),
+        ]);
+        const trgmMatchedIds = new Set(trgmMatchRes.rows.map((r) => r.item_id));
+        const popularityById = new Map(popRes.rows.map((r) => [r.item_id, Number(r.qty_sum)]));
 
         const itemsRes = await client.query<{
           id: string;
@@ -496,6 +543,13 @@ export function registerPublicCatalogRoutes(
           if (maxSpice !== undefined && item.spice_level > maxSpice) {
             continue;
           }
+          const basePrice = Number(item.base_price_minor);
+          if (minPriceMinor !== undefined && basePrice < minPriceMinor) {
+            continue;
+          }
+          if (maxPriceMinor !== undefined && basePrice > maxPriceMinor) {
+            continue;
+          }
 
           const resolvedTrans = resolveTranslation(
             transByItem.get(item.id) ?? [],
@@ -504,8 +558,8 @@ export function registerPublicCatalogRoutes(
           );
           if (
             searchQ.length > 0 &&
-            !resolvedTrans.name.toLowerCase().includes(searchQ) &&
-            !resolvedTrans.description.toLowerCase().includes(searchQ)
+            !trgmMatchedIds.has(item.id) &&
+            !fuzzyMatchesQuery(searchQ, resolvedTrans.name, resolvedTrans.description, ...item.badges)
           ) {
             continue;
           }
@@ -539,6 +593,17 @@ export function registerPublicCatalogRoutes(
             modifierGroupIds: modGroupIdsByItem.get(item.id) ?? [],
           });
           itemsByCategory.set(item.category_id, catList);
+        }
+
+        for (const [catId, list] of itemsByCategory.entries()) {
+          if (sort === 'price_asc') {
+            list.sort((a, b) => a.basePriceMinor - b.basePriceMinor);
+          } else if (sort === 'price_desc') {
+            list.sort((a, b) => b.basePriceMinor - a.basePriceMinor);
+          } else if (sort === 'popularity') {
+            list.sort((a, b) => (popularityById.get(b.id) ?? 0) - (popularityById.get(a.id) ?? 0));
+          }
+          itemsByCategory.set(catId, list);
         }
 
         const activeDeals = dealsRes.rows
@@ -577,6 +642,7 @@ export function registerPublicCatalogRoutes(
             modifiers: modsByGroup.get(mg.id) ?? [],
           })),
           deals: activeDeals,
+          ...(upcomingSchedules.length > 0 ? { upcomingSchedules } : {}),
         };
       });
         const etag = `W/"${sha256Hex(JSON.stringify(snapshot)).slice(0, 24)}"`;
