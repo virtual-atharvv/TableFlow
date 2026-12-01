@@ -5,42 +5,61 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_UI: 'false'
+  NO_COLOR: '1'
 
 jobs:
   quality:
-    name: Typecheck, Lint, Unit & Property Tests, Build
+    name: Quality & Bundle Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd73f7d6820020 # v4
         with:
-          version: 9.15.4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: pnpm
+          node-version: '22.20.0'
+          cache: 'pnpm'
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
       - name: Generate Prisma client
         run: pnpm db:generate
+
       - name: Typecheck
         run: pnpm typecheck
+
       - name: Lint
         run: pnpm lint
-      - name: Unit & Property Tests
+
+      - name: Pure unit tests
         run: pnpm test:unit
-      - name: Build
+
+      - name: Build + Traceability & Feature Matrix Checks
         run: pnpm build
-      - name: Dependency audit
-        run: pnpm audit --audit-level=high || true
+
+      - name: Guest route JS bundle budget (<= 150 KB gz)
+        run: node scripts/check-guest-bundle.mjs
 
   integration:
-    name: Integration Tests (PostgreSQL 16 + Redis 7)
+    name: DB Migrations, Integration, Coverage & Multi-Instance WS
     runs-on: ubuntu-latest
+    needs: quality
     services:
       postgres:
         image: postgres:16-alpine
@@ -57,43 +76,81 @@ jobs:
           --health-retries=10
       redis:
         image: redis:7-alpine
+        command: redis-server --appendonly yes
         ports:
           - 6379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
-          --health-timeout=5s
+          --health-timeout=3s
           --health-retries=10
     env:
       NODE_ENV: test
-      DATABASE_URL: postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow
-      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@localhost:5432/tableflow
-      REDIS_URL: redis://localhost:6379
       ALLOW_DEGRADED_REDIS: 'false'
-      JWT_ACCESS_SECRET: ci-test-access-secret-must-be-at-least-32-chars-long-001
-      JWT_REFRESH_SECRET: ci-test-refresh-secret-must-be-at-least-32-chars-long-002
-      GUEST_SESSION_SECRET: ci-test-guest-secret-must-be-at-least-32-chars-long-003
+      DATABASE_URL: postgresql://tableflow_app:tableflow_app@127.0.0.1:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      DATABASE_URL_DIRECT: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_ACCESS_SECRET: ci-access-secret-minimum-32-characters-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimum-32-characters-long
+      GUEST_SESSION_SECRET: ci-guest-secret-minimum-32-characters-long
       QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      PAYMENT_PROVIDER_DEFAULT: mock
+      EMAIL_PROVIDER: mailpit
+      EMAIL_FROM: TableFlow <no-reply@example.com>
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd73f7d6820020 # v4
         with:
-          version: 9.15.4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          node-version: '22.20.0'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Run migrations from zero + seed
+        run: |
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm db:migrate
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm --filter @tableflow/db seed
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: DB integration tests (pg_trgm, RLS, triggers, FK cascades)
+        run: pnpm --filter @tableflow/db test:integration
+
+      - name: Full workspace test & coverage suite
+        run: pnpm test:coverage --force
+
+      - name: Two-instance API + Socket.IO Redis adapter cross-instance check
+        run: node scripts/lib/two-instance-ws-check.mjs
+
+      - name: Upload coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b5404496eb4e942779e9f58b1 # v4
         with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm db:generate
-      - run: pnpm db:migrate
-      - run: pnpm test:coverage
-      - run: pnpm --filter @tableflow/db test:integration
+          name: ci-coverage
+          path: |
+            apps/api/coverage
+            apps/guest/coverage
+            apps/console/coverage
+            packages/*/coverage
+          if-no-files-found: ignore
 
   e2e:
-    name: Multi-Context Playwright E2E (PG 16 + Redis 7)
-    needs: quality
+    name: Playwright E2E (Chromium, WebKit, Firefox)
     runs-on: ubuntu-latest
+    needs: quality
     services:
       postgres:
         image: postgres:16-alpine
@@ -110,53 +167,313 @@ jobs:
           --health-retries=10
       redis:
         image: redis:7-alpine
+        command: redis-server --appendonly yes
         ports:
           - 6379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
-          --health-timeout=5s
+          --health-timeout=3s
           --health-retries=10
     env:
       NODE_ENV: test
-      DATABASE_URL: postgresql://tableflow_app:tableflow_app@localhost:5432/tableflow
-      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@localhost:5432/tableflow
-      REDIS_URL: redis://localhost:6379
       ALLOW_DEGRADED_REDIS: 'false'
-      API_HOST: 0.0.0.0
+      PW_ALL_BROWSERS: '1'
+      DATABASE_URL: postgresql://tableflow_app:tableflow_app@127.0.0.1:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      DATABASE_URL_DIRECT: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      REDIS_URL: redis://127.0.0.1:6379
+      API_HOST: 127.0.0.1
       API_PORT: '4000'
-      API_PUBLIC_URL: http://localhost:4000
-      GUEST_PUBLIC_URL: http://localhost:3000
-      CONSOLE_PUBLIC_URL: http://localhost:5173
-      NEXT_PUBLIC_API_URL: http://localhost:4000
-      VITE_API_URL: http://localhost:4000
-      PAYMENT_PROVIDER_DEFAULT: mock
-      JWT_ACCESS_SECRET: ci-test-access-secret-must-be-at-least-32-chars-long-001
-      JWT_REFRESH_SECRET: ci-test-refresh-secret-must-be-at-least-32-chars-long-002
-      GUEST_SESSION_SECRET: ci-test-guest-secret-must-be-at-least-32-chars-long-003
+      API_PUBLIC_URL: http://127.0.0.1:4000
+      GUEST_PUBLIC_URL: http://127.0.0.1:3000
+      CONSOLE_PUBLIC_URL: http://127.0.0.1:5173
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4000
+      VITE_API_URL: http://127.0.0.1:4000
+      JWT_ACCESS_SECRET: ci-access-secret-minimum-32-characters-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimum-32-characters-long
+      GUEST_SESSION_SECRET: ci-guest-secret-minimum-32-characters-long
       QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      PAYMENT_PROVIDER_DEFAULT: mock
+      EMAIL_PROVIDER: mailpit
+      EMAIL_FROM: TableFlow <no-reply@example.com>
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd73f7d6820020 # v4
         with:
-          version: 9.15.4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          node-version: '22.20.0'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build + migrate + seed
+        run: |
+          pnpm db:generate
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm db:migrate
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm --filter @tableflow/db seed
+          pnpm build
+
+      - name: Install Playwright browsers (Chromium, WebKit, Firefox)
+        run: pnpm --filter @tableflow/e2e exec playwright install --with-deps chromium webkit firefox
+
+      - name: Run Playwright E2E + visual regression suite
+        run: pnpm test:e2e
+
+      - name: Upload Playwright reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b5404496eb4e942779e9f58b1 # v4
         with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @tableflow/e2e exec playwright install chromium --with-deps
-      - run: pnpm db:generate
-      - run: DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm db:migrate
-      - run: DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm --filter @tableflow/db seed
-      - run: pnpm build
-      - run: pnpm test:e2e
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
-        with:
-          name: playwright-artifacts
+          name: playwright-e2e-artifacts
           path: |
-            apps/e2e/playwright-report/
-            apps/e2e/test-results/
-          retention-days: 7
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          if-no-files-found: ignore
+
+  lighthouse:
+    name: Lighthouse Mobile Slow 4G Budgets
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tableflow
+          POSTGRES_PASSWORD: tableflow
+          POSTGRES_DB: tableflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U tableflow -d tableflow"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        command: redis-server --appendonly yes
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    env:
+      NODE_ENV: test
+      ALLOW_DEGRADED_REDIS: 'false'
+      DATABASE_URL: postgresql://tableflow_app:tableflow_app@127.0.0.1:5432/tableflow
+      DIRECT_DATABASE_URL: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      DATABASE_URL_DIRECT: postgresql://tableflow:tableflow@127.0.0.1:5432/tableflow
+      REDIS_URL: redis://127.0.0.1:6379
+      API_HOST: 127.0.0.1
+      API_PORT: '4000'
+      API_PUBLIC_URL: http://127.0.0.1:4000
+      GUEST_PUBLIC_URL: http://127.0.0.1:3000
+      CONSOLE_PUBLIC_URL: http://127.0.0.1:5173
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4000
+      API_INTERNAL_URL: http://127.0.0.1:4000
+      JWT_ACCESS_SECRET: ci-access-secret-minimum-32-characters-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimum-32-characters-long
+      GUEST_SESSION_SECRET: ci-guest-secret-minimum-32-characters-long
+      QR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      PAYMENT_PROVIDER_DEFAULT: mock
+      EMAIL_PROVIDER: mailpit
+      EMAIL_FROM: TableFlow <no-reply@example.com>
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd73f7d6820020 # v4
+        with:
+          node-version: '22.20.0'
+          cache: 'pnpm'
+
+      - name: Install dependencies & build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm db:generate
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm db:migrate
+          DATABASE_URL="${DIRECT_DATABASE_URL}" pnpm --filter @tableflow/db seed
+          pnpm build
+
+      - name: Install Lighthouse CLI
+        run: npm install -g lighthouse@12
+
+      - name: Boot API + Guest SSR & assert mobile budgets (LCP<=2.0s, CLS<=0.05, TBT<=300ms)
+        run: |
+          node apps/api/dist/server.js >/tmp/lh-api.log 2>&1 &
+          API_PID=$!
+          (cd apps/guest && ./node_modules/.bin/next start -p 3000 -H 127.0.0.1) >/tmp/lh-guest.log 2>&1 &
+          GUEST_PID=$!
+          trap 'kill "${API_PID}" "${GUEST_PID}" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/readyz >/dev/null && curl -fsS http://127.0.0.1:3000/readyz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          QR_SIG="$(node - <<'EOF'
+          (async () => {
+            const login = await fetch('http://127.0.0.1:4000/v1/auth/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ email: 'manager@spiceco.local', password: 'TableFlowDevPass123!' }),
+            });
+            const { accessToken } = await login.json();
+            const floors = await fetch('http://127.0.0.1:4000/v1/admin/floors', {
+              headers: { authorization: `Bearer ${accessToken}` },
+            });
+            const fj = await floors.json();
+            const allTables = [...(fj.tables ?? []), ...((fj.floors ?? []).flatMap((f) => f.tables ?? []))];
+            const t01 = allTables.find((t) => t.code === 'T01');
+            const rot = await fetch(`http://127.0.0.1:4000/v1/admin/tables/${t01.id}/qr/rotate`, {
+              method: 'POST',
+              headers: { authorization: `Bearer ${accessToken}` },
+            });
+            const rj = await rot.json();
+            process.stdout.write(new URL(rj.qrUrl).searchParams.get('k'));
+          })();
+          EOF
+          )"
+
+          lighthouse "http://127.0.0.1:3000/v/spiceco/t/T01?k=${QR_SIG}" \
+            --preset=perf \
+            --form-factor=mobile \
+            --throttling-method=simulate \
+            --chrome-flags='--headless=new --no-sandbox --disable-dev-shm-usage' \
+            --output=json \
+            --output-path=/tmp/lighthouse-report.json
+
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const r = JSON.parse(fs.readFileSync('/tmp/lighthouse-report.json', 'utf8'));
+          const lcpMs = Number(r.audits?.['largest-contentful-paint']?.numericValue ?? NaN);
+          const cls = Number(r.audits?.['cumulative-layout-shift']?.numericValue ?? NaN);
+          const tbtMs = Number(r.audits?.['total-blocking-time']?.numericValue ?? NaN);
+          console.log(JSON.stringify({ lcpMs, cls, tbtMs }));
+          if (!Number.isFinite(lcpMs) || lcpMs > 2000) throw new Error(`LCP ${lcpMs}ms > 2000ms budget`);
+          if (!Number.isFinite(cls) || cls > 0.05) throw new Error(`CLS ${cls} > 0.05 budget`);
+          if (!Number.isFinite(tbtMs) || tbtMs > 300) throw new Error(`TBT ${tbtMs}ms > 300ms budget`);
+          EOF
+
+      - name: Upload Lighthouse report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b5404496eb4e942779e9f58b1 # v4
+        with:
+          name: lighthouse-mobile-report
+          path: /tmp/lighthouse-report.json
+          if-no-files-found: ignore
+
+  security-static:
+    name: Security Scans (Gitleaks, Audit, Semgrep, Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks full history scan
+        uses: gitleaks/gitleaks-action@ff98106e7d8ef52e496eb4e5a4ab46fc5970e459 # v2.3.8
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install pnpm & audit production dependencies
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd73f7d6820020 # v4
+        with:
+          node-version: '22.20.0'
+          cache: 'pnpm'
+
+      - name: pnpm audit --prod (fail on high/critical)
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Semgrep SAST scan
+        run: |
+          python3 -m pip install --quiet semgrep
+          semgrep scan \
+            --config auto \
+            --config p/owasp-top-ten \
+            --config p/typescript \
+            --error \
+            --exclude node_modules \
+            --exclude .next \
+            --exclude dist \
+            --exclude coverage \
+            .
+
+      - name: Trivy filesystem vuln & misconfig scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Build production Docker images
+        run: |
+          for target in api worker guest console; do
+            docker build -f "infra/docker/${target}.Dockerfile" -t "tableflow-${target}:ci" .
+          done
+
+      - name: Trivy image scan (API)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
+        with:
+          image-ref: tableflow-api:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Trivy image scan (Worker)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
+        with:
+          image-ref: tableflow-worker:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Trivy image scan (Guest)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
+        with:
+          image-ref: tableflow-guest:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Trivy image scan (Console)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
+        with:
+          image-ref: tableflow-console:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+  security-dast:
+    name: OWASP ZAP Staging Baseline (Conditional)
+    runs-on: ubuntu-latest
+    if: ${{ vars.STAGING_API_URL != '' && vars.STAGING_GUEST_URL != '' }}
+    steps:
+      - name: ZAP Baseline on Staging API
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ vars.STAGING_API_URL }}/healthz
+          fail_action: true
+
+      - name: ZAP Baseline on Staging Guest
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ vars.STAGING_GUEST_URL }}/readyz
+          fail_action: true
