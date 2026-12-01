@@ -23,7 +23,9 @@
     "db:migrate": "node src/prisma-migrate.mjs deploy",
     "db:migrate:dev": "node src/prisma-migrate.mjs dev",
     "seed": "tsx src/seed.ts",
-    "seed:scenario": "tsx src/seed-scenario.ts"
+    "seed:scenario": "tsx src/seed-scenario.ts",
+    "ops:bootstrap-owner": "tsx src/bootstrap-owner.ts",
+    "ops:create-tenant": "tsx src/create-tenant.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "2.0.2",

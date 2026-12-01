@@ -31,7 +31,9 @@
     "db:generate": "pnpm --filter @tableflow/db db:generate",
     "db:migrate": "pnpm --filter @tableflow/db db:migrate",
     "seed": "pnpm --filter @tableflow/db seed",
-    "seed:scenario": "pnpm --filter @tableflow/db seed:scenario"
+    "seed:scenario": "pnpm --filter @tableflow/db seed:scenario",
+    "ops:bootstrap-owner": "pnpm --filter @tableflow/db ops:bootstrap-owner",
+    "ops:create-tenant": "pnpm --filter @tableflow/db ops:create-tenant"
   },
   "devDependencies": {
     "@eslint/js": "9.18.0",

@@ -19,6 +19,17 @@ In staging/production:
 2. Restore base backup + replay WAL up to target recovery timestamp (`recovery_target_time`).
 3. Verify row counts, **pg_policies** (`FORCE ROW LEVEL SECURITY` intact across all 45+ tenant tables), and **append-only triggers** (`audit_logs`, `order_events`, `loyalty_ledger`) before cutover.
 
+## Automated R2 Offsite Backups & Uptime Checks
+- Daily/hourly logical backup to Cloudflare R2:
+  ```bash
+  ./scripts/backup-db-r2.sh
+  ```
+- Verified R2 restore into a fresh scratch DB (`RESTORE_DATABASE_URL` required):
+  ```bash
+  RESTORE_DATABASE_URL="postgresql://tableflow_admin:***@scratch:5432/restore_check" ./scripts/restore-db-r2.sh latest
+  ```
+- External uptime monitors MUST poll BOTH `/healthz` (process liveness) and `/readyz` (PostgreSQL + Redis `200` / `503`), plus Alertmanager webhook routing configured in `infra/alerts/alertmanager.yml` matching `infra/alerts/prometheus-rules.yml`.
+
 ## Last Executed Drill Evidence
 - **Date**: `2026-11-28` (`PG 17.12`)
 - **Backup dump size**: `6,041,101 bytes`
