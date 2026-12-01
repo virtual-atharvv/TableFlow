@@ -1235,6 +1235,25 @@ export function GuestDiningApp({
             ))
           )}
         </section>
+
+        <div
+          style={{
+            marginTop: '24px',
+            paddingTop: '12px',
+            borderTop: '1px solid var(--tf-color-border)',
+            fontSize: '0.8rem',
+            color: 'var(--tf-color-text-muted)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <span>TableFlow Dining</span>
+          <a href="/privacy" style={{ color: 'var(--tf-color-text-muted)' }}>
+            Privacy Notice &amp; Terms
+          </a>
+        </div>
       </main>
 
       {cart !== null ? (

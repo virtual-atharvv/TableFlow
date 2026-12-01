@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
-import { parseEnv, WorkerEnvSchema, type WorkerEnv } from '@tableflow/shared';
+import { parseEnv, reportSentryException, WorkerEnvSchema, type WorkerEnv } from '@tableflow/shared';
 import { createPgPool } from '@tableflow/db';
 import { createEmailProvider } from '@tableflow/email';
 import { createPaymentProviderRegistry } from '@tableflow/payments';
@@ -84,42 +84,52 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
     maxRetriesPerRequest: null,
   };
 
-  const workers = WORKER_QUEUES.map(
-    (queueName) =>
-      new Worker(
-        queueName,
-        async (job) => {
-          if (queueName === 'email') {
-            const stats = await processQueuedReceipts(pool, {
-              dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
-              tokenSecret: env.GUEST_SESSION_SECRET ?? env.DATA_ENCRYPTION_KEY,
-              guestPublicUrl: env.GUEST_PUBLIC_URL,
-              emailProvider,
-            });
-            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed receipt email batch');
-            return stats;
-          }
-          if (queueName === 'expiry') {
-            const stats = await runRetentionSweep(pool);
-            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed expiry and GDPR retention sweep');
-            return stats;
-          }
-          if (queueName === 'reconcile') {
-            const stats = await reconcilePendingPaymentsWorker(pool, paymentRegistry);
-            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed pending payment reconciliation sweep');
-            return stats;
-          }
-          if (queueName === 'reports') {
-            const stats = await sendDailySummaryReports(pool, { emailProvider });
-            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed scheduled daily summary reports');
-            return stats;
-          }
-          logger.info({ queue: queueName, jobId: job.id }, 'Processed worker job');
-          return { processed: true };
-        },
-        { connection: bullConnection },
-      ),
-  );
+  const workers = WORKER_QUEUES.map((queueName) => {
+    const worker = new Worker(
+      queueName,
+      async (job) => {
+        if (queueName === 'email') {
+          const stats = await processQueuedReceipts(pool, {
+            dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
+            tokenSecret: env.GUEST_SESSION_SECRET ?? env.DATA_ENCRYPTION_KEY,
+            guestPublicUrl: env.GUEST_PUBLIC_URL,
+            emailProvider,
+          });
+          logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed receipt email batch');
+          return stats;
+        }
+        if (queueName === 'expiry') {
+          const stats = await runRetentionSweep(pool);
+          logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed expiry and GDPR retention sweep');
+          return stats;
+        }
+        if (queueName === 'reconcile') {
+          const stats = await reconcilePendingPaymentsWorker(pool, paymentRegistry);
+          logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed pending payment reconciliation sweep');
+          return stats;
+        }
+        if (queueName === 'reports') {
+          const stats = await sendDailySummaryReports(pool, { emailProvider });
+          logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed scheduled daily summary reports');
+          return stats;
+        }
+        logger.info({ queue: queueName, jobId: job.id }, 'Processed worker job');
+        return { processed: true };
+      },
+      { connection: bullConnection },
+    );
+    worker.on('failed', (job, error) => {
+      void reportSentryException({
+        dsn: env.SENTRY_DSN,
+        environment: env.DEPLOY_ENV ?? env.NODE_ENV,
+        service: 'tableflow-worker',
+        error,
+        route: `queue:${queueName}`,
+        correlationId: job?.id,
+      });
+    });
+    return worker;
+  });
   await Promise.all(workers.map((w) => w.waitUntilReady()));
 
   return {

@@ -15,6 +15,8 @@ import type { Server as SocketIOServer } from 'socket.io';
 import {
   AppError,
   ErrorCode,
+  isMaintenanceBlockedRequest,
+  reportSentryException,
   resolveDirectDatabaseUrl,
   resolveTrustProxy,
   toProblemDetails,
@@ -121,6 +123,19 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     reply.header('x-trace-id', traceCtx.traceId);
     reply.header('traceparent', formatTraceparent(traceCtx));
     reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    if (env.MAINTENANCE_MODE && isMaintenanceBlockedRequest(request.url)) {
+      reply.header('Retry-After', '120');
+      const maintErr = new AppError({
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        httpStatus: 503,
+        message: 'TableFlow is undergoing brief scheduled maintenance. Please retry shortly.',
+        retryable: true,
+        details: { maintenance: true },
+      });
+      return reply
+        .code(503)
+        .send(toProblemDetails(maintErr, request.url, request.correlationId));
+    }
   });
 
   fastify.addHook('onResponse', async (request, reply) => {
@@ -259,6 +274,15 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
       },
       'Unhandled server error',
     );
+    void reportSentryException({
+      dsn: env.SENTRY_DSN,
+      environment: env.DEPLOY_ENV ?? env.NODE_ENV,
+      service: 'tableflow-api',
+      error,
+      route: request.routeOptions.url ?? request.url.split('?')[0],
+      correlationId: request.correlationId,
+      traceId: getActiveTraceContext()?.traceId,
+    });
     const internalErr = new AppError({
       code: ErrorCode.INTERNAL_ERROR,
       httpStatus: 500,

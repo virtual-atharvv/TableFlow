@@ -26,6 +26,7 @@ import { CashierView, type CashierBillSummary } from './components/CashierView.j
 import { FloorEditor, type FloorTableView } from './components/FloorEditor.js';
 import { KdsBoard, type KdsStationView } from './components/KdsBoard.js';
 import { StaffOrdersInbox } from './components/StaffOrdersInbox.js';
+import { SetupWizard } from './components/SetupWizard.js';
 import {
   abandonTableSession,
   ackServiceRequest,
@@ -545,6 +546,26 @@ export function ConsoleShell({
           </div>
         ) : null}
         <h1>{navItems.find((i) => i.path === activePath)?.label ?? 'Console'}</h1>
+        {live && auth !== null ? (
+          <SetupWizard
+            role={role}
+            tablesCount={tables.length}
+            itemsCount={items.length}
+            paymentMethodsEnabled={settings?.paymentMethodsEnabled ?? []}
+            onNavigate={(path) => {
+              selectPath(path);
+            }}
+            onOpenQrPdfSheet={() => {
+              void runLiveAction(async (t) => {
+                const blob = await fetchQrPdfSheetBlob(t, venueId ?? undefined);
+                if (typeof window !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                  const url = URL.createObjectURL(blob);
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                }
+              });
+            }}
+          />
+        ) : null}
         {activePath === '/floor' && hasPermission(role, Permission.TABLE_MANAGE) ? (
           <FloorEditor
             tables={tables}
