@@ -860,10 +860,10 @@ export function ConsoleShell({
                   });
               }
             }}
-            onCaptureCash={(paymentId) => {
+            onCaptureCash={(paymentId, receivedAmountMinor) => {
               if (live) {
                 void runLiveAction(async (t) => {
-                  const updated = await captureCashPayment(t, paymentId);
+                  const updated = await captureCashPayment(t, paymentId, receivedAmountMinor);
                   setSelectedBill(updated);
                 });
                 return;

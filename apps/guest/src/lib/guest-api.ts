@@ -1,4 +1,5 @@
 import {
+  type BankTransferInstructions,
   type BillView,
   type EventEnvelope,
   type FeedbackCategory,
@@ -323,6 +324,7 @@ export interface GuestPaymentIntentResult {
     readonly tipMinor: number;
     readonly status: string;
     readonly clientSecret: string | null;
+    readonly transferInstructions?: BankTransferInstructions;
   };
   readonly bill: BillView;
 }
@@ -336,6 +338,8 @@ export async function createGuestPaymentIntent(
     readonly lineIds?: readonly string[];
     readonly customAmountMinor?: number;
     readonly tipMinor: number;
+    readonly roundUpToMinor?: number;
+    readonly tipRecipientUserId?: string;
     readonly billVersion: number;
   },
   idempotencyKey: string,

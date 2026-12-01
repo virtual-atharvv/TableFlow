@@ -9,7 +9,7 @@ import {
   type CashierReconciliation,
 } from '@tableflow/shared';
 import { createPgPool, withSystemDb } from '@tableflow/db';
-import type { MockPaymentProvider } from '@tableflow/payments';
+import { Stripe, type MockPaymentProvider } from '@tableflow/payments';
 import { buildApp, type BuiltApp } from '../app.js';
 import { reconcileStalePendingPayments } from '../routes/billing-sync.js';
 import { resetTestRateLimits, testRedisConfig } from './test-helpers.js';
@@ -504,13 +504,15 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
       expect(discountOk.statusCode).toBe(200);
       expect(discountOk.json<BillView>().discountMinor).toBe(500);
 
-      // Cashier captures cash payment
+      // Cashier captures cash payment (with tendered amount > due -> change calculation)
       const cashCap = await app.fastify.inject({
         method: 'POST',
         url: `/v1/cashier/payments/${cashPayId}/capture-cash`,
         headers: { authorization: `Bearer ${cashierToken}` },
+        payload: { receivedAmountMinor: 50000 },
       });
       expect(cashCap.statusCode).toBe(200);
+      expect(cashCap.json<BillView>().lastCashCapture?.shortPayMinor).toBe(0);
 
       // Cashier cannot refund (403); Manager issues partial refund (200)
       const refundForbidden = await app.fastify.inject({
@@ -556,8 +558,9 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
 
       const rawStripePayload = JSON.stringify({
         id: `evt_stripe_${uuidv7()}`,
+        object: 'event',
         type: 'payment_intent.succeeded',
-        data: { object: { id: stripePiRef } },
+        data: { object: { id: stripePiRef, object: 'payment_intent' } },
       });
       const forgedWh = await app.fastify.inject({
         method: 'POST',
@@ -567,21 +570,42 @@ describe('Phase P7 Billing, Split Claims, Webhooks, Cashier & Refunds (real Post
       });
       expect(forgedWh.statusCode).toBe(401);
 
-      const tsNow = Math.floor(Date.now() / 1000);
-      const validSig = createHmac('sha256', stripeWebhookSecret)
-        .update(`${tsNow}.${rawStripePayload}`, 'utf8')
-        .digest('hex');
+      const stripeHeader = Stripe.webhooks.generateTestHeaderString({
+        payload: rawStripePayload,
+        secret: stripeWebhookSecret,
+      });
       const signedWh = await app.fastify.inject({
         method: 'POST',
         url: '/v1/webhooks/stripe',
         headers: {
           'content-type': 'application/json',
-          'stripe-signature': `t=${tsNow},v1=${validSig}`,
+          'stripe-signature': stripeHeader,
         },
         payload: rawStripePayload,
       });
       expect(signedWh.statusCode).toBe(200);
       expect(signedWh.json<{ status: string }>().status).toBe('captured');
+
+      const disputePayload = JSON.stringify({
+        id: `evt_disp_${uuidv7()}`,
+        object: 'event',
+        type: 'charge.dispute.created',
+        data: { object: { id: 'dp_1', object: 'dispute', payment_intent: stripePiRef } },
+      });
+      const disputeRes = await app.fastify.inject({
+        method: 'POST',
+        url: '/v1/webhooks/stripe',
+        headers: {
+          'content-type': 'application/json',
+          'stripe-signature': Stripe.webhooks.generateTestHeaderString({
+            payload: disputePayload,
+            secret: stripeWebhookSecret,
+          }),
+        },
+        payload: disputePayload,
+      });
+      expect(disputeRes.statusCode).toBe(200);
+      expect(disputeRes.json<{ status: string }>().status).toBe('disputed_alerted');
 
       // Reconciliation endpoint
       const recRes = await app.fastify.inject({

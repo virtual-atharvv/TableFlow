@@ -6,15 +6,18 @@ import {
   allocateLargestRemainder,
   AppError,
   assertPermission,
+  BankTransferInstructionsSchema,
   BillClaimRequestSchema,
   BillViewSchema,
   calculateBillSplitAmount,
   CashierAdjustmentCreateSchema,
+  CashierCaptureCashSchema,
   CashierReconciliationSchema,
   CashierReconciliationSubmitSchema,
   CashierReconciliationRecordSchema,
   CashierRefundCreateSchema,
   CashierVoidBillSchema,
+  computeRoundUpTipMinor,
   ErrorCode,
   formatMinorCurrency,
   GuestPaymentIntentCreateSchema,
@@ -24,6 +27,7 @@ import {
   UuidSchema,
   uuidv7,
   type ApiEnv,
+  type BankTransferInstructions,
   type BillView,
   type PaymentMethodName,
   type PaymentStatus,
@@ -52,6 +56,7 @@ const GuestPaymentResponseSchema = z.object({
     tipMinor: z.number().int().nonnegative(),
     status: z.string(),
     clientSecret: z.string().nullable(),
+    transferInstructions: BankTransferInstructionsSchema.optional(),
   }),
   bill: BillViewSchema,
 });
@@ -304,7 +309,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
           await client.query(
             `UPDATE bill_lines
              SET claimed_by_participant_id = $2,
-                 claim_expires_at = NOW() + INTERVAL '120 seconds'
+                 claim_expires_at = NOW() + INTERVAL '300 seconds'
              WHERE id = $1`,
             [line.id, guest.participantId],
           );
@@ -524,11 +529,47 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
                   : { mode: 'custom', amountMinor: body.customAmountMinor ?? 0 },
         );
 
+        const computedTipMinor = computeRoundUpTipMinor(
+          split.amountMinor,
+          body.tipMinor,
+          body.roundUpToMinor,
+        );
+
+        let verifiedTipRecipientUserId: string | null = null;
+        if (body.tipRecipientUserId !== undefined) {
+          const staffRes = await client.query<{ user_id: string }>(
+            `SELECT user_id FROM memberships
+             WHERE user_id = $1 AND tenant_id = $2 AND (venue_id IS NULL OR venue_id = $3)
+             LIMIT 1`,
+            [body.tipRecipientUserId, guest.tenantId, guest.venueId],
+          );
+          if (staffRes.rows[0] === undefined) {
+            throw new AppError({
+              code: ErrorCode.VALIDATION_ERROR,
+              httpStatus: 400,
+              message: 'Selected tip recipient is not a staff member at this venue',
+            });
+          }
+          verifiedTipRecipientUserId = body.tipRecipientUserId;
+        }
+
+        const venueRes = await client.query<{ name: string; features: Record<string, unknown> | null }>(
+          `SELECT v.name, vs.features
+           FROM venues v
+           LEFT JOIN venue_settings vs ON vs.venue_id = v.id
+           WHERE v.id = $1`,
+          [guest.venueId],
+        );
+        const venueRow = venueRes.rows[0];
+
         return {
           synced,
           amountMinor: split.amountMinor,
-          tipMinor: body.tipMinor,
+          tipMinor: computedTipMinor,
+          tipRecipientUserId: verifiedTipRecipientUserId,
           allocatedLineIds,
+          venueName: venueRow?.name ?? 'TableFlow Venue',
+          venueFeatures: venueRow?.features ?? {},
         };
       });
 
@@ -663,6 +704,26 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
           );
         }
 
+        if (prepared.tipMinor > 0) {
+          await client.query(
+            `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json, ip)
+             VALUES ($1, $2, $3, 'guest', 'payment.tip_routed', 'payment', $4, $5::jsonb, $6)`,
+            [
+              uuidv7(),
+              guest.tenantId,
+              guest.participantId,
+              paymentId,
+              JSON.stringify({
+                tipMinor: prepared.tipMinor,
+                routing: prepared.tipRecipientUserId !== null ? 'staff_recipient' : 'table_pool',
+                tipRecipientUserId: prepared.tipRecipientUserId,
+                roundUpToMinor: body.roundUpToMinor ?? null,
+              }),
+              request.ip,
+            ],
+          );
+        }
+
         const pendPayload = JSON.stringify({
           paymentId,
           billId: prepared.synced.bill.id,
@@ -687,6 +748,45 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
         return reloaded.bill;
       });
 
+      let transferInstructions: BankTransferInstructions | undefined;
+      if (body.method === 'bank_transfer') {
+        const rawBt = prepared.venueFeatures['bankTransfer'];
+        const btConfig =
+          typeof rawBt === 'object' && rawBt !== null
+            ? (rawBt as Record<string, unknown>)
+            : {};
+        const accountName =
+          typeof btConfig['accountName'] === 'string' && btConfig['accountName'].length > 0
+            ? btConfig['accountName']
+            : prepared.venueName;
+        const accountNumberOrIban =
+          typeof btConfig['accountNumber'] === 'string' && btConfig['accountNumber'].length > 0
+            ? btConfig['accountNumber']
+            : 'TF-ESCROW-0001';
+        const bankCode =
+          typeof btConfig['bankCode'] === 'string' && btConfig['bankCode'].length > 0
+            ? btConfig['bankCode']
+            : 'HDFC0000001';
+        const upiId =
+          typeof btConfig['upiId'] === 'string' && btConfig['upiId'].length > 0
+            ? btConfig['upiId']
+            : null;
+        const totalPayable = ((prepared.amountMinor + prepared.tipMinor) / 100).toFixed(2);
+        const qrPayload =
+          upiId !== null
+            ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(accountName)}&am=${totalPayable}&cu=${encodeURIComponent(finalBill.currency)}&tr=${encodeURIComponent(intent.providerRef)}`
+            : `BANK:${bankCode}:${accountNumberOrIban}:${intent.providerRef}:${totalPayable}`;
+        transferInstructions = {
+          accountName,
+          accountNumberOrIban,
+          bankCode,
+          upiId,
+          qrPayload,
+          referenceCode: intent.providerRef,
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+      }
+
       return reply.code(201).send({
         payment: {
           id: paymentId,
@@ -698,6 +798,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
           tipMinor: prepared.tipMinor,
           status: intent.status,
           clientSecret: intent.clientSecret ?? null,
+          ...(transferInstructions !== undefined ? { transferInstructions } : {}),
         },
         bill: finalBill,
       });
@@ -888,6 +989,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
     actorUserId: string,
     paymentId: string,
     ip: string,
+    receivedAmountMinor?: number,
   ): Promise<BillView> => {
     return withTenantDb(deps.pool, actorTenantId, async (client) => {
       const pRes = await client.query<{
@@ -897,9 +999,10 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
         bill_id: string;
         session_id: string;
         amount_minor: string;
+        tip_minor: string;
         status: PaymentStatus;
       }>(
-        `SELECT p.id, p.tenant_id, p.venue_id, p.bill_id, b.session_id, p.amount_minor, p.status
+        `SELECT p.id, p.tenant_id, p.venue_id, p.bill_id, b.session_id, p.amount_minor, p.tip_minor, p.status
          FROM payments p
          JOIN bills b ON b.id = p.bill_id
          WHERE p.id = $1
@@ -923,10 +1026,21 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
         });
       }
 
-      await client.query(`UPDATE payments SET status = $2, captured_at = NOW() WHERE id = $1`, [
-        pRow.id,
-        trans.state,
-      ]);
+      const origAmountMinor = Number(pRow.amount_minor);
+      const origTipMinor = Number(pRow.tip_minor);
+      const expectedTotalMinor = origAmountMinor + origTipMinor;
+      const receivedMinor = receivedAmountMinor ?? expectedTotalMinor;
+      const appliedBillMinor = Math.min(origAmountMinor, receivedMinor);
+      const appliedTipMinor = Math.min(origTipMinor, Math.max(0, receivedMinor - appliedBillMinor));
+      const changeMinor = Math.max(0, receivedMinor - expectedTotalMinor);
+      const shortPayMinor = Math.max(0, expectedTotalMinor - receivedMinor);
+
+      await client.query(
+        `UPDATE payments
+         SET amount_minor = $2, tip_minor = $3, status = $4, captured_at = NOW()
+         WHERE id = $1`,
+        [pRow.id, appliedBillMinor, appliedTipMinor, trans.state],
+      );
 
       await client.query(
         `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, before_json, after_json, ip)
@@ -936,8 +1050,15 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
           pRow.tenant_id,
           actorUserId,
           pRow.id,
-          JSON.stringify({ status: pRow.status }),
-          JSON.stringify({ status: trans.state }),
+          JSON.stringify({ status: pRow.status, expectedMinor: expectedTotalMinor }),
+          JSON.stringify({
+            status: trans.state,
+            receivedMinor,
+            appliedBillMinor,
+            appliedTipMinor,
+            changeMinor,
+            shortPayMinor,
+          }),
           ip,
         ],
       );
@@ -948,9 +1069,17 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
         venueId: pRow.venue_id,
         billId: pRow.bill_id,
         sessionId: pRow.session_id,
-        amountMinor: Number(pRow.amount_minor),
+        amountMinor: appliedBillMinor,
       });
-      return synced.bill;
+      return {
+        ...synced.bill,
+        lastCashCapture: {
+          expectedMinor: expectedTotalMinor,
+          receivedMinor,
+          changeMinor,
+          shortPayMinor,
+        },
+      };
     });
   };
 
@@ -960,15 +1089,23 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
       config: { auth: { kind: 'staff', permissions: [Permission.PAYMENT_TAKE_CASH] } },
       schema: {
         tags: ['cashier'],
-        summary: 'Confirm receipt of awaiting_cash or awaiting_transfer payment',
+        summary: 'Confirm receipt of awaiting_cash or awaiting_transfer payment (with change & short-pay calculation)',
         params: z.object({ id: UuidSchema }),
+        body: CashierCaptureCashSchema,
         response: { 200: BillViewSchema },
       },
     },
     async (request) => {
       const actor = requireStaff(request);
       const staffUserId = actor.userId;
-      return captureManualPayment(actor.tenantId, actor.venueId, staffUserId, request.params.id, request.ip);
+      return captureManualPayment(
+        actor.tenantId,
+        actor.venueId,
+        staffUserId,
+        request.params.id,
+        request.ip,
+        request.body?.receivedAmountMinor,
+      );
     },
   );
 
@@ -1584,12 +1721,13 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
             };
           }
 
-          if (verified.status === 'failed') {
-            const trans = transitionPayment(payRow.status, { type: 'FAIL' });
+          if (verified.status === 'failed' || verified.status === 'canceled') {
+            const eventType = verified.status === 'canceled' ? 'CANCEL' : 'FAIL';
+            const trans = transitionPayment(payRow.status, { type: eventType });
             if (!trans.ok) {
               await client.query(
                 `UPDATE webhook_events SET processed_at = NOW(), error = $2 WHERE id = $1`,
-                [webhookRowId, `Out-of-order failed event ignored for status=${payRow.status}`],
+                [webhookRowId, `Out-of-order ${verified.status} event ignored for status=${payRow.status}`],
               );
               return {
                 received: true,
@@ -1601,7 +1739,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
 
             await client.query(
               `UPDATE payments SET status = $2, failure_code = $3 WHERE id = $1`,
-              [payRow.id, trans.state, verified.failureCode ?? 'provider_failed'],
+              [payRow.id, trans.state, verified.failureCode ?? `provider_${verified.status}`],
             );
 
             const synced = await syncAndLoadBill(client, { sessionId: payRow.session_id, lock: true });
@@ -1616,7 +1754,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
                 `session:${payRow.session_id}`,
                 JSON.stringify({
                   paymentId: payRow.id,
-                  failureCode: verified.failureCode ?? 'provider_failed',
+                  failureCode: verified.failureCode ?? `provider_${verified.status}`,
                 }),
                 uuidv7(),
                 JSON.stringify({
@@ -1635,6 +1773,49 @@ export function registerBillingRoutes(app: FastifyInstance, deps: BillingRoutesD
               duplicate: false,
               ignored: false,
               status: trans.state,
+            };
+          }
+
+          if (verified.status === 'disputed') {
+            await client.query(
+              `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_type, action, entity, entity_id, after_json)
+               VALUES ($1, $2, NULL, 'system', 'payment.disputed', 'payment', $3, $4::jsonb)`,
+              [
+                uuidv7(),
+                payRow.tenant_id,
+                payRow.id,
+                JSON.stringify({
+                  provider: providerName,
+                  providerRef: verified.providerRef,
+                  eventId: verified.eventId,
+                }),
+              ],
+            );
+            await client.query(
+              `INSERT INTO outbox_events (id, tenant_id, venue_id, room, type, payload)
+               VALUES ($1, $2, $3, $4, 'payment.disputed', $5::jsonb)`,
+              [
+                uuidv7(),
+                payRow.tenant_id,
+                payRow.venue_id,
+                `venue:${payRow.venue_id}:floor`,
+                JSON.stringify({
+                  paymentId: payRow.id,
+                  billId: payRow.bill_id,
+                  provider: providerName,
+                  providerRef: verified.providerRef,
+                  eventId: verified.eventId,
+                }),
+              ],
+            );
+            await client.query(`UPDATE webhook_events SET processed_at = NOW() WHERE id = $1`, [
+              webhookRowId,
+            ]);
+            return {
+              received: true,
+              duplicate: false,
+              ignored: false,
+              status: 'disputed_alerted',
             };
           }
 

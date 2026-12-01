@@ -5,11 +5,14 @@ import { pino } from 'pino';
 import { parseEnv, WorkerEnvSchema, type WorkerEnv } from '@tableflow/shared';
 import { createPgPool } from '@tableflow/db';
 import { createEmailProvider } from '@tableflow/email';
+import { createPaymentProviderRegistry } from '@tableflow/payments';
 import { processQueuedReceipts } from './receipts.js';
+import { reconcilePendingPaymentsWorker } from './reconcile.js';
 import { sendDailySummaryReports } from './reports.js';
 import { runRetentionSweep } from './retention.js';
 
 export * from './receipts.js';
+export * from './reconcile.js';
 export * from './reports.js';
 export * from './retention.js';
 
@@ -30,6 +33,12 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
     smtpHost: env.SMTP_HOST,
     smtpPort: env.SMTP_PORT,
     resendApiKey: env.RESEND_API_KEY,
+  });
+  const paymentRegistry = createPaymentProviderRegistry({
+    defaultProvider: env.PAYMENT_PROVIDER_DEFAULT,
+    stripeSecretKey: env.STRIPE_SECRET_KEY,
+    razorpayKeyId: env.RAZORPAY_KEY_ID,
+    razorpayKeySecret: env.RAZORPAY_KEY_SECRET,
   });
   const parsedRedis = new URL(env.REDIS_URL);
   const connection = new Redis(env.REDIS_URL, {
@@ -93,6 +102,11 @@ export async function startWorker(env: WorkerEnv): Promise<WorkerRuntime> {
           if (queueName === 'expiry') {
             const stats = await runRetentionSweep(pool);
             logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed expiry and GDPR retention sweep');
+            return stats;
+          }
+          if (queueName === 'reconcile') {
+            const stats = await reconcilePendingPaymentsWorker(pool, paymentRegistry);
+            logger.info({ queue: queueName, jobId: job.id, stats }, 'Processed pending payment reconciliation sweep');
             return stats;
           }
           if (queueName === 'reports') {

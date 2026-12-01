@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { calculateBill, calculateBillSplitAmount } from '../bill.js';
+import { calculateBill, calculateBillSplitAmount, computeRoundUpTipMinor } from '../bill.js';
 import type { RoundingPolicy } from '../money.js';
 
 describe('pure bill calculation and split engine', () => {
@@ -138,5 +138,21 @@ describe('pure bill calculation and split engine', () => {
       ),
       { numRuns: 10000 },
     );
+  });
+
+  it('enforces custom split minimum/dust guard and computes round-up tips accurately', () => {
+    const bill = calculateBill({
+      currency: 'INR',
+      roundingPolicy: 'none',
+      serviceChargeBps: 0,
+      items: [{ id: 'l1', lineTotalMinor: 1000, taxRateBps: 0, taxInclusive: false }],
+    });
+    expect(() => calculateBillSplitAmount(bill, { mode: 'custom', amountMinor: 50 })).toThrow(/between 100/);
+    expect(() => calculateBillSplitAmount(bill, { mode: 'custom', amountMinor: 950 })).toThrow(/dust/);
+    expect(calculateBillSplitAmount(bill, { mode: 'custom', amountMinor: 500 }).amountMinor).toBe(500);
+
+    expect(computeRoundUpTipMinor(4520, 0, 1000)).toBe(480);
+    expect(computeRoundUpTipMinor(5000, 0, 1000)).toBe(0);
+    expect(computeRoundUpTipMinor(4520, 200, 1000)).toBe(480);
   });
 });

@@ -29,7 +29,7 @@ export interface CashierViewProps {
   readonly reviews?: readonly StaffReviewAlertView[];
   readonly reconciliation?: CashierReconciliation | null;
   readonly onSelectBill?: (billId: string) => void;
-  readonly onCaptureCash: (paymentId: string) => void;
+  readonly onCaptureCash: (paymentId: string, receivedAmountMinor?: number) => void;
   readonly onAdjustBill: (billId: string, kind: 'discount' | 'comp', amountMinor: number, reason: string) => void;
   readonly onRefundPayment: (paymentId: string, amountMinor: number, reason: string) => void;
   readonly onSubmitReconciliation?: (countedCashMinor: number, notes?: string) => void;
@@ -51,6 +51,7 @@ export function CashierView({
   const [adjRupees, setAdjRupees] = useState('50');
   const [adjReason, setAdjReason] = useState('Goodwill discount');
   const [refundReason, setRefundReason] = useState('Item return / kitchen issue');
+  const [cashTenderedRupees, setCashTenderedRupees] = useState('');
   const [countedCashRupees, setCountedCashRupees] = useState('');
   const [reconNotes, setReconNotes] = useState('');
 
@@ -134,34 +135,79 @@ export function CashierView({
           {awaitingCashPayments.length > 0 ? (
             <div style={{ display: 'grid', gap: '8px' }}>
               <h4 style={{ margin: 0 }}>Awaiting Cash / Transfer Confirmation</h4>
-              {awaitingCashPayments.map((p) => (
-                <div
-                  key={p.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    backgroundColor: '#fef3c7',
-                    color: '#92400e',
-                  }}
-                >
-                  <span>
-                    {p.method.toUpperCase()} · {formatMinorCurrency(p.amountMinor + p.tipMinor, selectedBill.currency)}
-                  </span>
-                  {canTakeCash ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        onCaptureCash(p.id);
-                      }}
-                    >
-                      Confirm Cash Collected
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
+              {awaitingCashPayments.map((p) => {
+                const dueMinor = p.amountMinor + p.tipMinor;
+                const parsedTenderMinor =
+                  cashTenderedRupees.trim().length > 0 && Number.isFinite(Number(cashTenderedRupees))
+                    ? Math.round(Number(cashTenderedRupees) * 100)
+                    : undefined;
+                const previewChangeMinor =
+                  parsedTenderMinor !== undefined ? Math.max(0, parsedTenderMinor - dueMinor) : 0;
+                return (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      backgroundColor: '#fef3c7',
+                      color: '#92400e',
+                    }}
+                  >
+                    <span>
+                      {p.method.toUpperCase()} · {formatMinorCurrency(dueMinor, selectedBill.currency)}
+                      {previewChangeMinor > 0
+                        ? ` · Change due ${formatMinorCurrency(previewChangeMinor, selectedBill.currency)}`
+                        : ''}
+                    </span>
+                    {canTakeCash ? (
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        {p.method === 'cash' ? (
+                          <input
+                            aria-label="Tendered cash"
+                            type="number"
+                            min={1}
+                            step="1"
+                            placeholder="Tendered"
+                            value={cashTenderedRupees}
+                            onChange={(e) => {
+                              setCashTenderedRupees(e.target.value);
+                            }}
+                            style={{ width: '96px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #d97706' }}
+                          />
+                        ) : null}
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            onCaptureCash(p.id, parsedTenderMinor);
+                          }}
+                        >
+                          Confirm Cash Collected
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {selectedBill.lastCashCapture !== undefined ? (
+            <div
+              role="status"
+              style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontSize: '0.88rem' }}
+            >
+              Cash collected: {formatMinorCurrency(selectedBill.lastCashCapture.receivedMinor, selectedBill.currency)}
+              {selectedBill.lastCashCapture.changeMinor > 0
+                ? ` · Change due: ${formatMinorCurrency(selectedBill.lastCashCapture.changeMinor, selectedBill.currency)}`
+                : ''}
+              {selectedBill.lastCashCapture.shortPayMinor > 0
+                ? ` · Short-pay balance remaining: ${formatMinorCurrency(selectedBill.lastCashCapture.shortPayMinor, selectedBill.currency)}`
+                : ''}
             </div>
           ) : null}
 

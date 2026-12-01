@@ -1227,6 +1227,7 @@ export function GuestDiningApp({
             readonly lineIds?: readonly string[];
             readonly customAmountMinor?: number;
             readonly tipMinor: number;
+            readonly roundUpToMinor?: number;
             readonly billVersion: number;
           }) => {
             try {

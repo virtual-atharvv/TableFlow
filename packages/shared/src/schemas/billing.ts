@@ -35,8 +35,27 @@ export const GuestPaymentIntentCreateSchema = z.object({
   targetParticipantIds: z.array(UuidSchema).max(20).optional(),
   customAmountMinor: z.number().int().positive().optional(),
   tipMinor: z.number().int().nonnegative().default(0),
+  tipRecipientUserId: UuidSchema.optional(),
+  roundUpToMinor: z.number().int().positive().max(10000).optional(),
   billVersion: z.number().int().positive().optional(),
 });
+
+export const CashierCaptureCashSchema = z
+  .object({
+    receivedAmountMinor: z.number().int().positive().optional(),
+  })
+  .optional();
+
+export const BankTransferInstructionsSchema = z.object({
+  accountName: z.string(),
+  accountNumberOrIban: z.string(),
+  bankCode: z.string(),
+  upiId: z.string().nullable().optional(),
+  qrPayload: z.string(),
+  referenceCode: z.string(),
+  expiresAt: z.iso.datetime({ offset: true }),
+});
+export type BankTransferInstructions = z.infer<typeof BankTransferInstructionsSchema>;
 
 export const CashierVoidBillSchema = z.object({
   reason: z.string().trim().min(1).max(240),
@@ -160,5 +179,13 @@ export const BillViewSchema = z.object({
     }),
   ),
   payments: z.array(BillPaymentSummarySchema),
+  lastCashCapture: z
+    .object({
+      expectedMinor: z.number().int().nonnegative(),
+      receivedMinor: z.number().int().nonnegative(),
+      changeMinor: z.number().int().nonnegative(),
+      shortPayMinor: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type BillView = z.infer<typeof BillViewSchema>;

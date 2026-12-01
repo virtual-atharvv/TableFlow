@@ -428,10 +428,18 @@ export async function fetchBillDetail(token: string, billId: string): Promise<Bi
   return consoleFetch<BillView>(`/v1/bills/${encodeURIComponent(billId)}`, { token });
 }
 
-export async function captureCashPayment(token: string, paymentId: string): Promise<BillView> {
+export async function captureCashPayment(
+  token: string,
+  paymentId: string,
+  receivedAmountMinor?: number,
+): Promise<BillView> {
   return consoleFetch<BillView>(
     `/v1/cashier/payments/${encodeURIComponent(paymentId)}/capture-cash`,
-    { method: 'POST', token, body: JSON.stringify({}) },
+    {
+      method: 'POST',
+      token,
+      body: JSON.stringify(receivedAmountMinor !== undefined ? { receivedAmountMinor } : {}),
+    },
   );
 }
 

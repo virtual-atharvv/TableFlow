@@ -202,3 +202,21 @@ export function translate(
   }
   return template;
 }
+
+export function computeRoundUpTipMinor(
+  amountMinor: number,
+  baseTipMinor: number,
+  roundUpToMinor?: number,
+): number {
+  const cleanAmount = Math.max(0, Math.round(amountMinor));
+  const cleanBaseTip = Math.max(0, Math.round(baseTipMinor));
+  if (roundUpToMinor === undefined || roundUpToMinor <= 1) {
+    return cleanBaseTip;
+  }
+  const subtotal = cleanAmount + cleanBaseTip;
+  const remainder = subtotal % roundUpToMinor;
+  if (remainder === 0) {
+    return cleanBaseTip;
+  }
+  return cleanBaseTip + (roundUpToMinor - remainder);
+}

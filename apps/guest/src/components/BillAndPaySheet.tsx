@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { formatMinorCurrency, uuidv7 } from '@tableflow/shared/client';
+import { computeRoundUpTipMinor, formatMinorCurrency, uuidv7 } from '@tableflow/shared/client';
 import type { BillView, PaymentMethodName, SplitMode } from '@tableflow/shared';
 import { Button } from '@tableflow/ui';
 import type { GuestPaymentIntentResult } from '../lib/guest-api';
@@ -18,6 +18,7 @@ interface BillAndPaySheetProps {
     readonly lineIds?: readonly string[];
     readonly customAmountMinor?: number;
     readonly tipMinor: number;
+    readonly roundUpToMinor?: number;
     readonly billVersion: number;
   }) => Promise<GuestPaymentIntentResult>;
   readonly onCompleteMockPayment: (providerRef: string) => Promise<void>;
@@ -45,6 +46,7 @@ export function BillAndPaySheet({
   const [customAmountRupees, setCustomAmountRupees] = useState('');
   const [selectedTipBps, setSelectedTipBps] = useState<number>(bill.tipDefaultBps);
   const [customTipRupees, setCustomTipRupees] = useState('');
+  const [roundUpTip, setRoundUpTip] = useState(false);
   const [method, setMethod] = useState<PaymentMethodName>(() => {
     const first = bill.paymentMethodsEnabled[0];
     if (
@@ -112,13 +114,21 @@ export function BillAndPaySheet({
     return bill.balanceMinor;
   }, [bill, customAmountRupees, mode, myClaimedIds, ways]);
 
-  const tipMinor = useMemo(() => {
+  const baseTipMinor = useMemo(() => {
     if (customTipRupees.trim().length > 0) {
       const parsed = Math.round(Number.parseFloat(customTipRupees) * 100);
       return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
     }
     return Math.round((shareMinor * selectedTipBps) / 10000);
   }, [customTipRupees, selectedTipBps, shareMinor]);
+
+  const tipMinor = useMemo(
+    () =>
+      roundUpTip
+        ? computeRoundUpTipMinor(shareMinor, baseTipMinor, 1000)
+        : baseTipMinor,
+    [baseTipMinor, roundUpTip, shareMinor],
+  );
 
   const totalChargeMinor = shareMinor + tipMinor;
 
@@ -140,7 +150,8 @@ export function BillAndPaySheet({
         ...(mode === 'equal' ? { ways } : {}),
         ...(mode === 'by_item' ? { lineIds: myClaimedIds } : {}),
         ...(mode === 'custom' ? { customAmountMinor: shareMinor } : {}),
-        tipMinor,
+        tipMinor: baseTipMinor,
+        ...(roundUpTip ? { roundUpToMinor: 1000 } : {}),
         billVersion: bill.version,
       });
       setActivePayment(res.payment);
@@ -370,6 +381,16 @@ export function BillAndPaySheet({
                   placeholder="Custom tip"
                   style={{ width: '96px', padding: '6px', borderRadius: '6px', border: '1px solid var(--tf-color-border)' }}
                 />
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={roundUpTip}
+                    onChange={(e) => {
+                      setRoundUpTip(e.target.checked);
+                    }}
+                  />
+                  Round up
+                </label>
               </div>
             </div>
 
@@ -446,6 +467,22 @@ export function BillAndPaySheet({
                   <p style={{ margin: 0, fontSize: '0.88rem' }}>
                     A waiter has been notified to collect your cash at the table.
                   </p>
+                ) : syncedActivePayment.status === 'awaiting_transfer' &&
+                  syncedActivePayment.transferInstructions !== undefined ? (
+                  <div style={{ display: 'grid', gap: '4px', fontSize: '0.85rem' }}>
+                    <strong>Bank / UPI Transfer Instructions</strong>
+                    <span>Account: {syncedActivePayment.transferInstructions.accountName}</span>
+                    <span>
+                      Details: {syncedActivePayment.transferInstructions.accountNumberOrIban} (
+                      {syncedActivePayment.transferInstructions.bankCode})
+                    </span>
+                    <span>
+                      Reference code: <strong>{syncedActivePayment.transferInstructions.referenceCode}</strong>
+                    </span>
+                    <span>
+                      Expires: {new Date(syncedActivePayment.transferInstructions.expiresAt).toLocaleTimeString()}
+                    </span>
+                  </div>
                 ) : null}
               </div>
             ) : null}

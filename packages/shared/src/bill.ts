@@ -205,14 +205,25 @@ export function calculateBillSplitAmount(
 
     case 'custom': {
       assertNonNegativeMinorUnits(split.amountMinor, 'customAmountMinor');
-      if (split.amountMinor <= 0 || split.amountMinor > bill.balanceMinor) {
+      const minCustomMinor = Math.min(100, bill.balanceMinor);
+      if (split.amountMinor < minCustomMinor || split.amountMinor > bill.balanceMinor) {
         throw new AppError({
           code: ErrorCode.VALIDATION_ERROR,
           httpStatus: 400,
-          message: `Custom amount must be between 1 and remaining balance (${bill.balanceMinor})`,
+          message: `Custom amount must be between ${minCustomMinor} and remaining balance (${bill.balanceMinor})`,
+        });
+      }
+      const remainingAfter = bill.balanceMinor - split.amountMinor;
+      if (remainingAfter > 0 && remainingAfter < 100 && bill.balanceMinor > 100) {
+        throw new AppError({
+          code: ErrorCode.VALIDATION_ERROR,
+          httpStatus: 400,
+          message: `Custom split would leave sub-unit dust (${remainingAfter}); pay the full remaining balance or adjust amount`,
         });
       }
       return { amountMinor: split.amountMinor };
     }
   }
 }
+
+export { computeRoundUpTipMinor } from './client.js';

@@ -1,5 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import Stripe from 'stripe';
+import Razorpay from 'razorpay';
 import { AppError, ErrorCode, uuidv7 } from '@tableflow/shared';
+
+export { Stripe, Razorpay };
 
 export type PaymentMethod = 'card' | 'apple_pay' | 'google_pay' | 'upi' | 'cash' | 'bank_transfer';
 export type PaymentProviderName = 'mock' | 'stripe' | 'razorpay' | 'manual';
@@ -44,11 +47,13 @@ export interface WebhookVerifyInput {
   readonly nowEpochSeconds?: number | undefined;
 }
 
+export type VerifiedWebhookStatus = 'captured' | 'failed' | 'refunded' | 'canceled' | 'disputed';
+
 export interface VerifiedWebhookEvent {
   readonly eventId: string;
   readonly type: string;
   readonly providerRef: string;
-  readonly status: 'captured' | 'failed' | 'refunded';
+  readonly status: VerifiedWebhookStatus;
   readonly failureCode?: string | undefined;
   readonly payload: Record<string, unknown>;
 }
@@ -59,15 +64,6 @@ export interface PaymentProvider {
   fetchStatus(providerRef: string): Promise<ProviderStatusResult>;
   refund(input: RefundInput): Promise<RefundResult>;
   verifyWebhook(input: WebhookVerifyInput): VerifiedWebhookEvent;
-}
-
-function safeEqualHex(aHex: string, bHex: string): boolean {
-  if (aHex.length === 0 || aHex.length !== bHex.length) {
-    return false;
-  }
-  const a = Buffer.from(aHex, 'utf8');
-  const b = Buffer.from(bHex, 'utf8');
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export class MockPaymentProvider implements PaymentProvider {
@@ -114,7 +110,7 @@ export class MockPaymentProvider implements PaymentProvider {
       eventId?: string;
       type?: string;
       providerRef?: string;
-      status?: 'captured' | 'failed' | 'refunded';
+      status?: VerifiedWebhookStatus;
       failureCode?: string;
     };
     if (parsed.providerRef === undefined || parsed.providerRef.length === 0) {
@@ -139,7 +135,10 @@ export class ManualPaymentProvider implements PaymentProvider {
   readonly name: PaymentProviderName = 'manual';
 
   async createIntent(input: CreateIntentInput): Promise<CreateIntentResult> {
-    const ref = `manual_${uuidv7()}`;
+    const ref =
+      input.method === 'bank_transfer'
+        ? `TF-${uuidv7().replace(/-/g, '').slice(-8).toUpperCase()}`
+        : `manual_${uuidv7()}`;
     return {
       provider: 'manual',
       providerRef: ref,
@@ -166,101 +165,96 @@ export class ManualPaymentProvider implements PaymentProvider {
 
 export class StripePaymentProvider implements PaymentProvider {
   readonly name: PaymentProviderName = 'stripe';
+  private readonly stripeClient: Stripe | null;
 
   constructor(
     private readonly secretKey: string,
     private readonly webhookSecret = '',
     private readonly toleranceSeconds = 300,
-  ) {}
+    clientOverride?: Stripe,
+  ) {
+    if (clientOverride !== undefined) {
+      this.stripeClient = clientOverride;
+    } else if (secretKey.length > 0) {
+      this.stripeClient = new Stripe(secretKey, {
+        httpClient: Stripe.createFetchHttpClient(),
+        maxNetworkRetries: 0,
+      });
+    } else {
+      this.stripeClient = null;
+    }
+  }
 
-  async createIntent(input: CreateIntentInput): Promise<CreateIntentResult> {
-    if (this.secretKey.length === 0) {
+  private getClient(): Stripe {
+    if (this.stripeClient === null || this.secretKey.length === 0) {
       throw new AppError({
         code: ErrorCode.SERVICE_UNAVAILABLE,
         httpStatus: 503,
         message: 'Stripe secret key is not configured',
       });
     }
+    return this.stripeClient;
+  }
+
+  async createIntent(input: CreateIntentInput): Promise<CreateIntentResult> {
+    const client = this.getClient();
     const totalMinor = input.amountMinor + input.tipMinor;
-    const body = new URLSearchParams({
-      amount: String(totalMinor),
-      currency: input.currency.toLowerCase(),
-      'metadata[payment_id]': input.paymentId,
-      'metadata[bill_id]': input.billId,
-      'metadata[venue_id]': input.venueId,
-    });
-    const res = await fetch('https://api.stripe.com/v1/payment_intents', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.secretKey}`,
-        'content-type': 'application/x-www-form-urlencoded',
-        'idempotency-key': input.idempotencyKey,
-      },
-      body: body.toString(),
-    });
-    const json = (await res.json()) as { id?: string; client_secret?: string; error?: { message?: string } };
-    if (!res.ok || json.id === undefined) {
+    try {
+      const pi = await client.paymentIntents.create(
+        {
+          amount: totalMinor,
+          currency: input.currency.toLowerCase(),
+          automatic_payment_methods: { enabled: true },
+          metadata: {
+            payment_id: input.paymentId,
+            bill_id: input.billId,
+            venue_id: input.venueId,
+          },
+        },
+        { idempotencyKey: input.idempotencyKey },
+      );
+      return {
+        provider: 'stripe',
+        providerRef: pi.id,
+        status: 'pending',
+        ...(typeof pi.client_secret === 'string' && pi.client_secret.length > 0
+          ? { clientSecret: pi.client_secret }
+          : {}),
+      };
+    } catch (err) {
+      const message = err instanceof Error && err.message.length > 0 ? err.message : 'Stripe PaymentIntent creation failed';
       throw new AppError({
         code: ErrorCode.SERVICE_UNAVAILABLE,
         httpStatus: 502,
-        message: json.error?.message ?? 'Stripe PaymentIntent creation failed',
+        message,
       });
     }
-    return {
-      provider: 'stripe',
-      providerRef: json.id,
-      status: 'pending',
-      ...(json.client_secret !== undefined ? { clientSecret: json.client_secret } : {}),
-    };
   }
 
   async fetchStatus(providerRef: string): Promise<ProviderStatusResult> {
-    if (this.secretKey.length === 0) {
-      throw new AppError({
-        code: ErrorCode.SERVICE_UNAVAILABLE,
-        httpStatus: 503,
-        message: 'Stripe secret key is not configured',
-      });
-    }
-    const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(providerRef)}`, {
-      headers: { authorization: `Bearer ${this.secretKey}` },
-    });
-    const json = (await res.json()) as { status?: string };
-    const mapped =
-      json.status === 'succeeded'
+    const client = this.getClient();
+    const pi = await client.paymentIntents.retrieve(providerRef);
+    const mapped: ProviderStatusResult['status'] =
+      pi.status === 'succeeded'
         ? 'captured'
-        : json.status === 'requires_capture'
+        : pi.status === 'requires_capture'
           ? 'authorized'
-          : json.status === 'canceled'
+          : pi.status === 'canceled'
             ? 'expired'
             : 'pending';
     return { providerRef, status: mapped };
   }
 
   async refund(input: RefundInput): Promise<RefundResult> {
-    if (this.secretKey.length === 0) {
-      throw new AppError({
-        code: ErrorCode.SERVICE_UNAVAILABLE,
-        httpStatus: 503,
-        message: 'Stripe secret key is not configured',
-      });
-    }
-    const body = new URLSearchParams({
+    const client = this.getClient();
+    const refund = await client.refunds.create({
       payment_intent: input.providerRef,
-      amount: String(input.amountMinor),
+      amount: input.amountMinor,
+      metadata: { reason: input.reason },
     });
-    const res = await fetch('https://api.stripe.com/v1/refunds', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.secretKey}`,
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
-    const json = (await res.json()) as { id?: string; status?: string };
     return {
-      refundRef: json.id ?? `stripe_re_${uuidv7()}`,
-      status: json.status === 'succeeded' ? 'succeeded' : 'pending',
+      refundRef: refund.id,
+      status: refund.status === 'succeeded' ? 'succeeded' : 'pending',
     };
   }
 
@@ -272,147 +266,178 @@ export class StripePaymentProvider implements PaymentProvider {
         message: 'Stripe webhook secret is not configured',
       });
     }
-    const raw = typeof input.rawBody === 'string' ? input.rawBody : input.rawBody.toString('utf8');
-    const parts = Object.fromEntries(
-      input.signatureHeader.split(',').map((kv) => {
-        const idx = kv.indexOf('=');
-        return idx > 0 ? [kv.slice(0, idx).trim(), kv.slice(idx + 1).trim()] : ['', ''];
-      }),
-    );
-    const ts = Number(parts['t'] ?? '0');
-    const v1 = parts['v1'] ?? '';
-    const nowSec = input.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
-    if (!Number.isFinite(ts) || Math.abs(nowSec - ts) > this.toleranceSeconds) {
+
+    let event: Stripe.Event;
+    try {
+      event = Stripe.webhooks.constructEvent(
+        input.rawBody,
+        input.signatureHeader,
+        this.webhookSecret,
+        this.toleranceSeconds,
+        undefined,
+        input.nowEpochSeconds !== undefined ? input.nowEpochSeconds * 1000 : undefined,
+      );
+    } catch (err) {
       throw new AppError({
         code: ErrorCode.AUTH_UNAUTHORIZED,
         httpStatus: 401,
-        message: 'Stripe webhook timestamp out of tolerance window',
-      });
-    }
-    const expectedSig = createHmac('sha256', this.webhookSecret).update(`${ts}.${raw}`, 'utf8').digest('hex');
-    if (!safeEqualHex(expectedSig, v1)) {
-      throw new AppError({
-        code: ErrorCode.AUTH_UNAUTHORIZED,
-        httpStatus: 401,
-        message: 'Invalid Stripe webhook signature',
+        message: err instanceof Error ? `Invalid Stripe webhook signature: ${err.message}` : 'Invalid Stripe webhook signature',
       });
     }
 
-    const parsed = JSON.parse(raw) as {
-      id?: string;
-      type?: string;
-      data?: { object?: { id?: string; last_payment_error?: { code?: string } } };
+    const obj = event.data.object as unknown as Record<string, unknown>;
+    const extractRef = (): string => {
+      if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+        const piField = obj['payment_intent'];
+        if (typeof piField === 'string' && piField.length > 0) {
+          return piField;
+        }
+        if (typeof piField === 'object' && piField !== null && 'id' in piField && typeof (piField as { id?: unknown }).id === 'string') {
+          return (piField as { id: string }).id;
+        }
+        const chargeField = obj['charge'];
+        if (typeof chargeField === 'string' && chargeField.length > 0) {
+          return chargeField;
+        }
+      }
+      return typeof obj['id'] === 'string' ? obj['id'] : '';
     };
-    const eventType = parsed.type ?? '';
-    const status =
-      eventType === 'payment_intent.succeeded'
+
+    const status: VerifiedWebhookStatus =
+      event.type === 'payment_intent.succeeded'
         ? 'captured'
-        : eventType === 'charge.refunded'
+        : event.type === 'charge.refunded'
           ? 'refunded'
-          : 'failed';
-    const failCode = parsed.data?.object?.last_payment_error?.code;
+          : event.type === 'payment_intent.canceled'
+            ? 'canceled'
+            : event.type === 'charge.dispute.created'
+              ? 'disputed'
+              : 'failed';
+
+    const lastPaymentError = obj['last_payment_error'] as { code?: unknown } | undefined;
+    const failCode =
+      typeof lastPaymentError?.code === 'string'
+        ? lastPaymentError.code
+        : event.type === 'charge.dispute.created'
+          ? 'dispute_created'
+          : event.type === 'payment_intent.canceled'
+            ? 'canceled'
+            : undefined;
+
     return {
-      eventId: parsed.id ?? uuidv7(),
-      type: eventType,
-      providerRef: parsed.data?.object?.id ?? '',
+      eventId: event.id.length > 0 ? event.id : uuidv7(),
+      type: event.type,
+      providerRef: extractRef(),
       status,
       ...(failCode !== undefined ? { failureCode: failCode } : {}),
-      payload: parsed as Record<string, unknown>,
+      payload: event as unknown as Record<string, unknown>,
     };
   }
 }
 
+export interface RazorpayClientLike {
+  readonly orders: {
+    create(params: {
+      amount: number;
+      currency: string;
+      receipt: string;
+      notes: Record<string, string>;
+    }): Promise<{ id: string }>;
+    fetch(orderId: string): Promise<{ status?: string }>;
+  };
+  readonly payments: {
+    refund(paymentId: string, params: { amount: number; notes?: Record<string, string> }): Promise<{ id?: string; status?: string }>;
+  };
+}
+
 export class RazorpayPaymentProvider implements PaymentProvider {
   readonly name: PaymentProviderName = 'razorpay';
+  private readonly razorpayClient: RazorpayClientLike | null;
 
   constructor(
     private readonly keyId: string,
     private readonly keySecret: string,
     private readonly webhookSecret = '',
-  ) {}
+    clientOverride?: RazorpayClientLike,
+  ) {
+    if (clientOverride !== undefined) {
+      this.razorpayClient = clientOverride;
+    } else if (keyId.length > 0 && keySecret.length > 0) {
+      this.razorpayClient = new Razorpay({
+        key_id: keyId,
+        key_secret: keySecret,
+      }) as unknown as RazorpayClientLike;
+    } else {
+      this.razorpayClient = null;
+    }
+  }
 
-  async createIntent(input: CreateIntentInput): Promise<CreateIntentResult> {
-    if (this.keyId.length === 0 || this.keySecret.length === 0) {
+  private getClient(): RazorpayClientLike {
+    if (this.razorpayClient === null || this.keyId.length === 0 || this.keySecret.length === 0) {
       throw new AppError({
         code: ErrorCode.SERVICE_UNAVAILABLE,
         httpStatus: 503,
         message: 'Razorpay credentials are not configured',
       });
     }
-    const auth = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
-    const res = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: {
-        authorization: `Basic ${auth}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
+    return this.razorpayClient;
+  }
+
+  async createIntent(input: CreateIntentInput): Promise<CreateIntentResult> {
+    const client = this.getClient();
+    try {
+      const order = await client.orders.create({
         amount: input.amountMinor + input.tipMinor,
         currency: input.currency.toUpperCase(),
-        receipt: input.paymentId,
+        receipt: input.paymentId.slice(0, 40),
         notes: {
           payment_id: input.paymentId,
           bill_id: input.billId,
           venue_id: input.venueId,
         },
-      }),
-    });
-    const json = (await res.json()) as { id?: string; error?: { description?: string } };
-    if (!res.ok || json.id === undefined) {
+      });
+      return {
+        provider: 'razorpay',
+        providerRef: order.id,
+        status: 'pending',
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message.length > 0
+          ? err.message
+          : typeof err === 'object' &&
+              err !== null &&
+              'error' in err &&
+              typeof (err as { error?: { description?: unknown } }).error?.description === 'string'
+            ? (err as { error: { description: string } }).error.description
+            : 'Razorpay order creation failed';
       throw new AppError({
         code: ErrorCode.SERVICE_UNAVAILABLE,
         httpStatus: 502,
-        message: json.error?.description ?? 'Razorpay order creation failed',
+        message,
       });
     }
-    return {
-      provider: 'razorpay',
-      providerRef: json.id,
-      status: 'pending',
-    };
   }
 
   async fetchStatus(providerRef: string): Promise<ProviderStatusResult> {
-    if (this.keyId.length === 0 || this.keySecret.length === 0) {
-      throw new AppError({
-        code: ErrorCode.SERVICE_UNAVAILABLE,
-        httpStatus: 503,
-        message: 'Razorpay credentials are not configured',
-      });
-    }
-    const auth = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
-    const res = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(providerRef)}`, {
-      headers: { authorization: `Basic ${auth}` },
-    });
-    const json = (await res.json()) as { status?: string };
+    const client = this.getClient();
+    const order = await client.orders.fetch(providerRef);
     return {
       providerRef,
-      status: json.status === 'paid' ? 'captured' : 'pending',
+      status: order.status === 'paid' ? 'captured' : 'pending',
     };
   }
 
   async refund(input: RefundInput): Promise<RefundResult> {
-    if (this.keyId.length === 0 || this.keySecret.length === 0) {
-      throw new AppError({
-        code: ErrorCode.SERVICE_UNAVAILABLE,
-        httpStatus: 503,
-        message: 'Razorpay credentials are not configured',
-      });
-    }
-    const auth = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
-    const res = await fetch(
-      `https://api.razorpay.com/v1/payments/${encodeURIComponent(input.providerRef)}/refund`,
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Basic ${auth}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ amount: input.amountMinor }),
-      },
-    );
-    const json = (await res.json()) as { id?: string };
-    return { refundRef: json.id ?? `rzp_re_${uuidv7()}`, status: 'succeeded' };
+    const client = this.getClient();
+    const res = await client.payments.refund(input.providerRef, {
+      amount: input.amountMinor,
+      notes: { reason: input.reason },
+    });
+    return {
+      refundRef: res.id ?? `rzp_re_${uuidv7()}`,
+      status: res.status === 'processed' || res.status === undefined ? 'succeeded' : 'pending',
+    };
   }
 
   verifyWebhook(input: WebhookVerifyInput): VerifiedWebhookEvent {
@@ -424,8 +449,13 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       });
     }
     const raw = typeof input.rawBody === 'string' ? input.rawBody : input.rawBody.toString('utf8');
-    const expected = createHmac('sha256', this.webhookSecret).update(raw, 'utf8').digest('hex');
-    if (!safeEqualHex(expected, input.signatureHeader.trim())) {
+    let valid = false;
+    try {
+      valid = Razorpay.validateWebhookSignature(raw, input.signatureHeader.trim(), this.webhookSecret);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
       throw new AppError({
         code: ErrorCode.AUTH_UNAUTHORIZED,
         httpStatus: 401,
@@ -439,21 +469,33 @@ export class RazorpayPaymentProvider implements PaymentProvider {
         payment?: {
           entity?: { id?: string; order_id?: string; error_code?: string };
         };
+        order?: {
+          entity?: { id?: string };
+        };
+        dispute?: {
+          entity?: { payment_id?: string; order_id?: string };
+        };
       };
     };
     const eventType = parsed.event ?? '';
     const entity = parsed.payload?.payment?.entity;
-    const status =
+    const dispute = parsed.payload?.dispute?.entity;
+    const order = parsed.payload?.order?.entity;
+    const status: VerifiedWebhookStatus =
       eventType === 'payment.captured' || eventType === 'order.paid'
         ? 'captured'
         : eventType === 'refund.processed'
           ? 'refunded'
-          : 'failed';
-    const failCode = entity?.error_code;
+          : eventType === 'payment.dispute.created'
+            ? 'disputed'
+            : 'failed';
+    const failCode =
+      entity?.error_code ?? (eventType === 'payment.dispute.created' ? 'dispute_created' : undefined);
+    const providerRef = entity?.order_id ?? entity?.id ?? dispute?.order_id ?? dispute?.payment_id ?? order?.id ?? '';
     return {
-      eventId: `${eventType}_${entity?.order_id ?? entity?.id ?? uuidv7()}`,
+      eventId: `${eventType}_${providerRef.length > 0 ? providerRef : uuidv7()}`,
       type: eventType,
-      providerRef: entity?.order_id ?? entity?.id ?? '',
+      providerRef,
       status,
       ...(failCode !== undefined ? { failureCode: failCode } : {}),
       payload: parsed as Record<string, unknown>,
