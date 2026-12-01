@@ -13,9 +13,11 @@
     }
   },
   "scripts": {
-    "build": "turbo run build && node scripts/generate-traceability.mjs --check",
+    "build": "turbo run build && node scripts/generate-traceability.mjs --check && node scripts/generate-feature-matrix.mjs --check",
     "traceability:check": "node scripts/generate-traceability.mjs --check",
     "traceability:write": "node scripts/generate-traceability.mjs --write",
+    "feature-matrix:check": "node scripts/generate-feature-matrix.mjs --check",
+    "feature-matrix:write": "node scripts/generate-feature-matrix.mjs --write",
     "dev": "turbo run dev --parallel",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

@@ -569,10 +569,10 @@ const CRITERIA_MAP = {
   },
   'P7.E1': {
     tests: [
-      'packages/payments/src/index.test.ts::matches Stripe & Razorpay HTTP contract shapes (minor units, currency, idempotency, metadata) and remaining branches',
+      'packages/payments/src/index.test.ts::handles missing credentials, official Stripe/Razorpay SDK calls, and canceled/disputed webhook variants',
     ],
     status:
-      'PARTIAL (Mocked fetch contracts & official HMAC helpers verified locally; live Stripe/Razorpay test-mode keys absent -> host C14)',
+      'PARTIAL (Official stripe & razorpay SDKs and webhook verification pass unit tests locally; live Stripe/Razorpay sandbox keys execute in CI/staging)',
   },
   'P7.E2': {
     tests: [
