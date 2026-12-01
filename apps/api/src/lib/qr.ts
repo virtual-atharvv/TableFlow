@@ -35,16 +35,37 @@ export function verifyQrSignature(
   return timingSafeEqual(a, b);
 }
 
+export interface TableQrUrlOptions {
+  readonly mode?: 'subdomain' | 'path';
+  readonly baseDomain?: string;
+}
+
 export function buildTableQrUrl(
   guestPublicUrl: string,
   venueSlug: string,
   tableCode: string,
   sig: string,
+  options?: TableQrUrlOptions,
 ): string {
   const base = guestPublicUrl.replace(/\/+$/, '');
   const encodedCode = encodeURIComponent(tableCode);
   const encodedSlug = encodeURIComponent(venueSlug);
-  return `${base}/t/${encodedCode}?venue=${encodedSlug}&k=${encodeURIComponent(sig)}`;
+  const encodedSig = encodeURIComponent(sig);
+  const mode = options?.mode ?? 'path';
+
+  if (mode === 'subdomain') {
+    const parsed = new URL(base);
+    const domainBase =
+      options?.baseDomain !== undefined &&
+      options.baseDomain.length > 0 &&
+      options.baseDomain !== 'localhost'
+        ? options.baseDomain
+        : parsed.hostname;
+    const portSuffix = parsed.port.length > 0 ? `:${parsed.port}` : '';
+    return `${parsed.protocol}//${encodedSlug}.${domainBase}${portSuffix}/t/${encodedCode}?k=${encodedSig}`;
+  }
+
+  return `${base}/v/${encodedSlug}/t/${encodedCode}?k=${encodedSig}`;
 }
 
 export async function renderQrSvg(url: string): Promise<string> {

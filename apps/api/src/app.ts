@@ -15,6 +15,8 @@ import type { Server as SocketIOServer } from 'socket.io';
 import {
   AppError,
   ErrorCode,
+  resolveDirectDatabaseUrl,
+  resolveTrustProxy,
   toProblemDetails,
   uuidv7,
   type ApiEnv,
@@ -22,6 +24,7 @@ import {
 import { createPgPool } from '@tableflow/db';
 import { createEmailProvider, type EmailProvider } from '@tableflow/email';
 import { createPaymentProviderRegistry, type PaymentProviderRegistry } from '@tableflow/payments';
+import { isAllowedCorsOrigin } from './lib/cors.js';
 import { createLogger } from './lib/logger.js';
 import { MetricsRegistry } from './lib/metrics.js';
 import type { PrinterAdapter } from './lib/printer.js';
@@ -91,7 +94,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
 
   const fastify = Fastify({
     logger: false,
-    trustProxy: ['127.0.0.1', '::1'],
+    trustProxy: resolveTrustProxy(env.TRUST_PROXY),
     bodyLimit: 100 * 1024, // §12.2: JSON body <= 100 KB
     maxParamLength: 256,
     genReqId: (req) => {
@@ -137,7 +140,9 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
   });
 
   await fastify.register(cors, {
-    origin: [env.GUEST_PUBLIC_URL, env.CONSOLE_PUBLIC_URL],
+    origin: (origin, cb) => {
+      cb(null, isAllowedCorsOrigin(origin, env));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
@@ -174,6 +179,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
     jwtAccessSecret: env.JWT_ACCESS_SECRET,
     guestSessionSecret: env.GUEST_SESSION_SECRET,
     isProd: env.NODE_ENV === 'production',
+    cookieDomain: env.COOKIE_DOMAIN,
     registry: routeAuthRegistry,
   });
   registerIdempotencyHooks(fastify, pool);
@@ -300,7 +306,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
 
   const outboxPublisher = new OutboxPublisher(pool, io, metrics, logger, 1000, {
     databaseUrl: env.DATABASE_URL,
-    directDatabaseUrl: env.DIRECT_DATABASE_URL,
+    directDatabaseUrl: resolveDirectDatabaseUrl(env),
   });
   const gameSweeper = new GamePresenceSweeper(
     pool,

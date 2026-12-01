@@ -52,11 +52,12 @@ export interface AuthPluginDeps {
   readonly jwtAccessSecret: string;
   readonly guestSessionSecret: string;
   readonly isProd: boolean;
+  readonly cookieDomain?: string | undefined;
   readonly registry?: RouteAuthRecord[];
 }
 
-export function guestCookieName(isProd: boolean): string {
-  return isProd ? '__Host-tf_guest' : 'tf_guest';
+export function guestCookieName(isProd: boolean, hasCookieDomain = false): string {
+  return isProd && !hasCookieDomain ? '__Host-tf_guest' : 'tf_guest';
 }
 
 /** Narrow request.guest or fail closed if called outside guest auth preHandler. */
@@ -199,7 +200,10 @@ export function registerAuthHooks(app: FastifyInstance, deps: AuthPluginDeps): v
     const bearer = extractBearer(request.headers.authorization);
 
     if (policy.kind === 'guest') {
-      const cookieToken = request.cookies[guestCookieName(deps.isProd)];
+      const hasCookieDomain = deps.cookieDomain !== undefined && deps.cookieDomain.length > 0;
+      const cookieToken =
+        request.cookies[guestCookieName(deps.isProd, hasCookieDomain)] ??
+        request.cookies['tf_guest'];
       const rawGuestToken =
         bearer !== null && bearer.length > 0 ? bearer : cookieToken;
       if (rawGuestToken === undefined || rawGuestToken.length === 0) {

@@ -188,7 +188,10 @@ export function registerAdminFloorRoutes(
               qrKeyVersion: qr?.version ?? null,
               qrUrl:
                 qr !== undefined
-                  ? buildTableQrUrl(env.GUEST_PUBLIC_URL, venue.slug, t.code, qr.sig)
+                  ? buildTableQrUrl(env.GUEST_PUBLIC_URL, venue.slug, t.code, qr.sig, {
+                      mode: env.GUEST_URL_MODE,
+                      baseDomain: env.APP_BASE_DOMAIN,
+                    })
                   : null,
             };
           }),
@@ -414,7 +417,10 @@ export function registerAdminFloorRoutes(
         return {
           tableId: table.id,
           keyVersion: nextVersion,
-          qrUrl: buildTableQrUrl(env.GUEST_PUBLIC_URL, table.slug, table.code, sig),
+          qrUrl: buildTableQrUrl(env.GUEST_PUBLIC_URL, table.slug, table.code, sig, {
+            mode: env.GUEST_URL_MODE,
+            baseDomain: env.APP_BASE_DOMAIN,
+          }),
         };
       });
     },
@@ -481,7 +487,10 @@ export function registerAdminFloorRoutes(
         for (const r of res.rows) {
           const secretPlain = decryptField(r.secret_enc, env.QR_KEY_ENCRYPTION_KEY);
           const sig = computeQrSignature(secretPlain, targetVenueId, r.table_id, r.key_version);
-          const url = buildTableQrUrl(env.GUEST_PUBLIC_URL, r.venue_slug, r.code, sig);
+          const url = buildTableQrUrl(env.GUEST_PUBLIC_URL, r.venue_slug, r.code, sig, {
+            mode: env.GUEST_URL_MODE,
+            baseDomain: env.APP_BASE_DOMAIN,
+          });
           const svg = await renderQrSvg(url);
           out.push({ code: r.code, label: r.label, venueName: r.venue_name, url, svg });
         }

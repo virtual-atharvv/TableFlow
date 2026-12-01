@@ -2,6 +2,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import HomePage from './page';
+import { GET as readyzGet } from './readyz/route';
+import { inferVenueSlugFromHost } from '../lib/table-page-ssr';
 import { GuestLandingView } from '../components/GuestLandingView';
 
 afterEach(() => {
@@ -30,5 +32,10 @@ describe('GuestLandingView & HomePage', () => {
     rerender(<GuestLandingView venueName="Spice & Co." tableCode="T05" locale="ar" />);
     const main = container.querySelector('[dir="rtl"]');
     expect(main).toBeTruthy();
+
+    expect(inferVenueSlugFromHost('spiceco.tableflow.com', 'tableflow.com')).toBe('spiceco');
+    expect(inferVenueSlugFromHost('menu.tableflow.com', 'tableflow.com')).toBeNull();
+    expect(inferVenueSlugFromHost('localhost:3000', 'localhost')).toBeNull();
+    expect(readyzGet().status).toBe(200);
   });
 });

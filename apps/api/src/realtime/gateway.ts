@@ -7,6 +7,7 @@ import {
   DeviceActorSchema,
   getPermissionsForRole,
   parseRoom,
+  resolveWsTransports,
   RoleSchema,
   UuidSchema,
   type ApiEnv,
@@ -15,6 +16,7 @@ import {
   type StaffActor,
 } from '@tableflow/shared';
 import { withSystemDb } from '@tableflow/db';
+import { isAllowedCorsOrigin } from '../lib/cors.js';
 import { sha256Hex, verifyAccessToken } from '../lib/crypto.js';
 import type { MetricsRegistry } from '../lib/metrics.js';
 import { verifyGuestToken } from '../lib/qr.js';
@@ -90,9 +92,12 @@ export async function createRealtimeGateway(
 ): Promise<RealtimeGatewayHandle> {
   const io = new SocketIOServer(deps.httpServer, {
     cors: {
-      origin: [deps.env.GUEST_PUBLIC_URL, deps.env.CONSOLE_PUBLIC_URL],
+      origin: (origin, cb) => {
+        cb(null, origin === undefined || isAllowedCorsOrigin(origin, deps.env));
+      },
       credentials: true,
     },
+    transports: resolveWsTransports(deps.env),
     pingInterval: 25_000,
     pingTimeout: 20_000,
     maxHttpBufferSize: 100 * 1024,

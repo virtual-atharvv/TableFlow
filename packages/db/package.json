@@ -20,8 +20,8 @@
     "test:integration": "vitest run integration.test.ts",
     "test:coverage": "vitest run --exclude '**/*.integration.test.ts' --coverage",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy",
-    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate": "node src/prisma-migrate.mjs deploy",
+    "db:migrate:dev": "node src/prisma-migrate.mjs dev",
     "seed": "tsx src/seed.ts",
     "seed:scenario": "tsx src/seed-scenario.ts"
   },

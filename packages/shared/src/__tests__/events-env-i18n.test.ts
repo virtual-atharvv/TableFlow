@@ -17,6 +17,9 @@ import {
   PinLoginRequestSchema,
   pseudoLocalize,
   ReadyResponseSchema,
+  resolveDirectDatabaseUrl,
+  resolveTrustProxy,
+  resolveWsTransports,
   SyncQuerySchema,
   TotpVerifyRequestSchema,
   translate,
@@ -173,5 +176,52 @@ describe('events, env, schemas, and i18n', () => {
     expect(escapeHtml(`<a href="'x'">&</a>`)).toBe('&lt;a href=&quot;&#39;x&#39;&quot;&gt;&amp;&lt;/a&gt;');
     expect(AdminItemPatchSchema.parse({ basePriceMinor: 36000 })).toEqual({ basePriceMinor: 36000 });
     expect(AdminDealPatchSchema.parse({ name: 'Lunch Combo' })).toEqual({ name: 'Lunch Combo' });
+
+    const baseProd = {
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://app@pooled:6432/tableflow',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      GUEST_SESSION_SECRET: 'c'.repeat(32),
+      QR_KEY_ENCRYPTION_KEY: 'd'.repeat(32),
+      DATA_ENCRYPTION_KEY: 'e'.repeat(32),
+    };
+    expect(() => parseEnv(ApiEnvSchema, baseProd)).toThrow(/DATABASE_URL_DIRECT/);
+    const okProd = parseEnv(ApiEnvSchema, {
+      ...baseProd,
+      DATABASE_URL_DIRECT: 'postgresql://admin@direct:5432/tableflow',
+    });
+    expect(okProd.GUEST_URL_MODE).toBe('path');
+    expect(resolveDirectDatabaseUrl(okProd)).toBe('postgresql://admin@direct:5432/tableflow');
+    expect(() =>
+      parseEnv(ApiEnvSchema, {
+        ...baseProd,
+        DATABASE_URL_DIRECT: 'postgresql://admin@direct:5432/tableflow',
+        STRIPE_SECRET_KEY: 'sk_live_abc123',
+      }),
+    ).toThrow(/PAYMENTS_LIVE_ACK/);
+    expect(
+      parseEnv(ApiEnvSchema, {
+        ...baseProd,
+        DATABASE_URL_DIRECT: 'postgresql://admin@direct:5432/tableflow',
+        STRIPE_SECRET_KEY: 'sk_live_abc123',
+        PAYMENTS_LIVE_ACK: 'I_HAVE_RUN_A_TEST_PAYMENT',
+      }).PAYMENTS_LIVE_ACK,
+    ).toBe('I_HAVE_RUN_A_TEST_PAYMENT');
+    expect(resolveWsTransports({ NODE_ENV: 'production', STICKY_SESSIONS: false })).toEqual([
+      'websocket',
+    ]);
+    expect(resolveWsTransports({ NODE_ENV: 'production', STICKY_SESSIONS: true })).toEqual([
+      'polling',
+      'websocket',
+    ]);
+    expect(resolveTrustProxy('loopback')).toEqual(['127.0.0.1', '::1']);
+    const oneHop = resolveTrustProxy('1');
+    expect(typeof oneHop).toBe('function');
+    if (typeof oneHop === 'function') {
+      expect(oneHop('10.0.0.1', 1)).toBe(true);
+      expect(oneHop('10.0.0.2', 2)).toBe(false);
+    }
+    expect(resolveTrustProxy('true')).toBe(true);
   });
 });

@@ -36,12 +36,19 @@ function generateFourCharCode(): string {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length] ?? 'A').join('');
 }
 
-function setGuestCookie(reply: FastifyReply, isProd: boolean, token: string): void {
-  reply.setCookie(guestCookieName(isProd), token, {
+function setGuestCookie(
+  reply: FastifyReply,
+  isProd: boolean,
+  token: string,
+  cookieDomain?: string,
+): void {
+  const hasDomain = cookieDomain !== undefined && cookieDomain.length > 0;
+  reply.setCookie(guestCookieName(isProd, hasDomain), token, {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax',
     path: '/',
+    ...(hasDomain ? { domain: cookieDomain } : {}),
     maxAge: 12 * 3600,
   });
 }
@@ -75,6 +82,9 @@ export interface GuestSessionsDeps {
 export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSessionsDeps): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const isProd = deps.env.NODE_ENV === 'production';
+  const cookieDomain = deps.env.COOKIE_DOMAIN;
+  const hasCookieDomain = cookieDomain !== undefined && cookieDomain.length > 0;
+  const activeGuestCookieName = guestCookieName(isProd, hasCookieDomain);
 
   typed.post(
     '/v1/guest/sessions/resolve',
@@ -206,7 +216,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
         }
 
         // Check existing guest cookie for resumption
-        const existingCookie = request.cookies[guestCookieName(isProd)];
+        const existingCookie = request.cookies[activeGuestCookieName] ?? request.cookies['tf_guest'];
         let hadDifferentTableCookie = false;
         if (existingCookie !== undefined && existingCookie.length > 0) {
           try {
@@ -427,7 +437,10 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
 
       if (resolved.outcome === 'requires_staff_code') {
         if (resolved.hadDifferentTableCookie) {
-          reply.clearCookie(guestCookieName(isProd), { path: '/' });
+          reply.clearCookie(activeGuestCookieName, {
+            path: '/',
+            ...(hasCookieDomain ? { domain: cookieDomain } : {}),
+          });
         }
         return reply.code(202).send({
           status: 'requires_staff_code',
@@ -442,7 +455,10 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
 
       if (resolved.outcome === 'requires_host_approval') {
         if (resolved.hadDifferentTableCookie) {
-          reply.clearCookie(guestCookieName(isProd), { path: '/' });
+          reply.clearCookie(activeGuestCookieName, {
+            path: '/',
+            ...(hasCookieDomain ? { domain: cookieDomain } : {}),
+          });
         }
         return reply.code(202).send({
           status: 'requires_host_approval',
@@ -460,7 +476,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
         'reusedToken' in resolved && typeof resolved.reusedToken === 'string'
           ? resolved.reusedToken
           : await signGuestToken(resolved.actor, deps.env.GUEST_SESSION_SECRET);
-      setGuestCookie(reply, isProd, guestToken);
+      setGuestCookie(reply, isProd, guestToken, cookieDomain);
       return reply.code(200).send({
         status: 'joined',
         sessionId: resolved.actor.sessionId,
@@ -541,7 +557,7 @@ export function registerGuestSessionRoutes(app: FastifyInstance, deps: GuestSess
       });
 
       const guestToken = await signGuestToken(actor.actor, deps.env.GUEST_SESSION_SECRET);
-      setGuestCookie(reply, isProd, guestToken);
+      setGuestCookie(reply, isProd, guestToken, cookieDomain);
       return {
         status: 'joined' as const,
         sessionId: actor.actor.sessionId,

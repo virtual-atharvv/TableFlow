@@ -16,4 +16,4 @@ RUN chown -R node:node /app
 
 USER node
 EXPOSE 3000
-CMD ["pnpm", "--filter", "@tableflow/guest", "start"]
+CMD ["./apps/guest/node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]

@@ -20,6 +20,7 @@ import {
   verifySecret,
   verifyTotpCode,
 } from '../lib/crypto.js';
+import { isAllowedCorsOrigin } from '../lib/cors.js';
 import { createLogger } from '../lib/logger.js';
 import { MetricsRegistry } from '../lib/metrics.js';
 import {
@@ -27,7 +28,7 @@ import {
   InMemoryPrinterAdapter,
   NoopPrinterAdapter,
 } from '../lib/printer.js';
-import { haversineDistanceMeters, signGuestToken, verifyGuestToken } from '../lib/qr.js';
+import { buildTableQrUrl, haversineDistanceMeters, signGuestToken, verifyGuestToken } from '../lib/qr.js';
 import { RateLimiter } from '../lib/rate-limit.js';
 import { RedisManager } from '../lib/redis.js';
 
@@ -254,5 +255,42 @@ describe('API crypto, rate-limiter, redis, and metrics', () => {
     }
 
     await expect(createStationPrinterAdapter(`127.0.0.1:${port}`).printTicket(sampleTicket)).rejects.toThrow();
+  });
+
+  it('builds path and subdomain QR URLs and enforces strict CORS origin matching', async () => {
+    expect(buildTableQrUrl('https://menu.tableflow.com/', 'spiceco', 'T01', 'sig123')).toBe(
+      'https://menu.tableflow.com/v/spiceco/t/T01?k=sig123',
+    );
+    expect(
+      buildTableQrUrl('https://menu.tableflow.com', 'spiceco', 'T01', 'sig123', {
+        mode: 'subdomain',
+        baseDomain: 'tableflow.com',
+      }),
+    ).toBe('https://spiceco.tableflow.com/t/T01?k=sig123');
+
+    const { ApiEnvSchema, parseEnv } = await import('@tableflow/shared');
+    const env = parseEnv(ApiEnvSchema, {
+      NODE_ENV: 'production',
+      APP_BASE_DOMAIN: 'tableflow.com',
+      GUEST_URL_MODE: 'subdomain',
+      API_PUBLIC_URL: 'https://api.tableflow.com',
+      GUEST_PUBLIC_URL: 'https://tableflow.com',
+      CONSOLE_PUBLIC_URL: 'https://console.tableflow.com',
+      CORS_ALLOWED_ORIGINS: 'https://preview.tableflow.pages.dev',
+      DATABASE_URL: 'postgresql://app@db:6432/tableflow',
+      DATABASE_URL_DIRECT: 'postgresql://admin@db:5432/tableflow',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      GUEST_SESSION_SECRET: 'c'.repeat(32),
+      QR_KEY_ENCRYPTION_KEY: 'd'.repeat(32),
+      DATA_ENCRYPTION_KEY: 'e'.repeat(32),
+    });
+
+    expect(isAllowedCorsOrigin('https://spiceco.tableflow.com', env)).toBe(true);
+    expect(isAllowedCorsOrigin('https://console.tableflow.com', env)).toBe(true);
+    expect(isAllowedCorsOrigin('https://preview.tableflow.pages.dev', env)).toBe(true);
+    expect(isAllowedCorsOrigin('https://eviltableflow.com', env)).toBe(false);
+    expect(isAllowedCorsOrigin('http://spiceco.tableflow.com', env)).toBe(false);
+    expect(isAllowedCorsOrigin(undefined, env)).toBe(false);
   });
 });

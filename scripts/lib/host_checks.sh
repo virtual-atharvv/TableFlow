@@ -81,6 +81,7 @@ host_export_compose_env() {
   export LOG_LEVEL="${LOG_LEVEL:-warn}"
   export DATABASE_URL="${HOST_DATABASE_URL:-postgresql://tableflow_app:tableflow_app@127.0.0.1:${pg_port}/tableflow}"
   export DIRECT_DATABASE_URL="${HOST_DIRECT_DATABASE_URL:-postgresql://tableflow:tableflow@127.0.0.1:${pg_port}/tableflow}"
+  export DATABASE_URL_DIRECT="${DATABASE_URL_DIRECT:-${DIRECT_DATABASE_URL}}"
   export REDIS_URL="${HOST_REDIS_URL:-redis://127.0.0.1:${rd_port}}"
   export ALLOW_DEGRADED_REDIS='false'
   export API_HOST="${API_HOST:-127.0.0.1}"

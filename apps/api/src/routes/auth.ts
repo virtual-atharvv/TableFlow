@@ -35,7 +35,8 @@ const PIN_ACCESS_TTL_SECONDS = 8 * 3600; // 8 h (§5.4)
 const REFRESH_TTL_DAYS = 30;
 
 function refreshCookieName(env: ApiEnv): string {
-  return env.NODE_ENV === 'production' ? '__Host-tf_refresh' : 'tf_refresh';
+  const hasDomain = env.COOKIE_DOMAIN !== undefined && env.COOKIE_DOMAIN.length > 0;
+  return env.NODE_ENV === 'production' && !hasDomain ? '__Host-tf_refresh' : 'tf_refresh';
 }
 
 function setRefreshCookie(reply: FastifyReply, env: ApiEnv, rawRefreshToken: string): void {
@@ -44,6 +45,9 @@ function setRefreshCookie(reply: FastifyReply, env: ApiEnv, rawRefreshToken: str
     secure: env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
+    ...(env.COOKIE_DOMAIN !== undefined && env.COOKIE_DOMAIN.length > 0
+      ? { domain: env.COOKIE_DOMAIN }
+      : {}),
     maxAge: REFRESH_TTL_DAYS * 24 * 60 * 60,
   });
 }
@@ -54,6 +58,9 @@ function clearRefreshCookie(reply: FastifyReply, env: ApiEnv): void {
     secure: env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
+    ...(env.COOKIE_DOMAIN !== undefined && env.COOKIE_DOMAIN.length > 0
+      ? { domain: env.COOKIE_DOMAIN }
+      : {}),
   });
 }
 

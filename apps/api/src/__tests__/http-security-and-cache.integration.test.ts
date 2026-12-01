@@ -71,6 +71,7 @@ describe('Step 3 HTTP Security, Abuse Controls, Stored XSS & Public Cache Isolat
     const prodEnv = parseEnv(ApiEnvSchema, {
       NODE_ENV: 'production',
       DATABASE_URL: runtimeDbUrl,
+      DATABASE_URL_DIRECT: adminDbUrl,
       ...testRedisConfig(),
       LOG_LEVEL: 'silent',
       JWT_ACCESS_SECRET: 'step3-prod-access-secret-min-32-chars-1',
