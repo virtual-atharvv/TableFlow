@@ -16,4 +16,4 @@ RUN chown -R node:node /app
 
 USER node
 EXPOSE 3000
-CMD ["./apps/guest/node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
+CMD ["sh", "-c", "./apps/guest/node_modules/.bin/next start -H 0.0.0.0 -p ${PORT:-3000}"]

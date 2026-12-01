@@ -350,6 +350,7 @@ jobs:
           EOF
           )"
 
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
           lighthouse "http://127.0.0.1:3000/v/spiceco/t/T01?k=${QR_SIG}" \
             --preset=perf \
             --form-factor=mobile \
@@ -406,7 +407,7 @@ jobs:
 
       - name: Semgrep SAST scan
         run: |
-          python3 -m pip install --quiet semgrep
+          pipx install semgrep
           semgrep scan \
             --config auto \
             --config p/owasp-top-ten \
@@ -423,6 +424,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          format: table
           scanners: vuln,misconfig
           severity: HIGH,CRITICAL
           exit-code: '1'
@@ -436,28 +438,36 @@ jobs:
       - name: Trivy image scan (API)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
         with:
+          scan-type: image
           image-ref: tableflow-api:ci
+          format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
 
       - name: Trivy image scan (Worker)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
         with:
+          scan-type: image
           image-ref: tableflow-worker:ci
+          format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
 
       - name: Trivy image scan (Guest)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
         with:
+          scan-type: image
           image-ref: tableflow-guest:ci
+          format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
 
       - name: Trivy image scan (Console)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
         with:
+          scan-type: image
           image-ref: tableflow-console:ci
+          format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
 

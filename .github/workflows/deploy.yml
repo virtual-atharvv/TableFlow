@@ -93,9 +93,9 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_STAGING_TOKEN }}
         run: |
-          railway up --service api --environment staging --ci
-          railway up --service worker --environment staging --ci
-          railway up --service guest --environment staging --ci
+          railway up --service api --ci
+          railway up --service worker --ci
+          railway up --service guest --ci
 
       - name: Deploy Console to Cloudflare Pages (Staging preview branch)
         uses: cloudflare/wrangler-action@351532420dbdcc05a5d1c9d749cb943d0b2f3478 # v4
@@ -110,7 +110,7 @@ jobs:
           API_URL: ${{ vars.STAGING_API_URL }}
           GUEST_URL: ${{ vars.STAGING_GUEST_URL }}
           CONSOLE_URL: ${{ vars.STAGING_CONSOLE_URL }}
-          SMOKE_WS: ${{ inputs.smoke_ws && '1' || '1' }}
+          SMOKE_WS: ${{ (github.event_name != 'workflow_dispatch' || inputs.smoke_ws) && '1' || '0' }}
           WAIT_SECONDS: '120'
         run: bash scripts/post-deploy-smoke.sh
 
@@ -161,9 +161,9 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_PROD_TOKEN }}
         run: |
-          railway up --service api --environment production --ci
-          railway up --service worker --environment production --ci
-          railway up --service guest --environment production --ci
+          railway up --service api --ci
+          railway up --service worker --ci
+          railway up --service guest --ci
 
       - name: Deploy Console to Cloudflare Pages (Production branch)
         uses: cloudflare/wrangler-action@351532420dbdcc05a5d1c9d749cb943d0b2f3478 # v4

@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import HomePage from './page';
+import GuestPrivacyPage from './privacy/page';
 import { GET as readyzGet } from './readyz/route';
 import { inferVenueSlugFromHost } from '../lib/table-page-ssr';
 import { GuestLandingView } from '../components/GuestLandingView';
@@ -37,5 +38,16 @@ describe('GuestLandingView & HomePage', () => {
     expect(inferVenueSlugFromHost('menu.tableflow.com', 'tableflow.com')).toBeNull();
     expect(inferVenueSlugFromHost('localhost:3000', 'localhost')).toBeNull();
     expect(readyzGet().status).toBe(200);
+  });
+
+  it('renders /privacy legal notice and GDPR instructions with zero axe violations', async () => {
+    const { container } = render(<GuestPrivacyPage />);
+    expect(screen.getByRole('heading', { name: /Privacy Notice/i })).toBeTruthy();
+    expect(screen.getByText(/\/v1\/guest\/privacy\/export/)).toBeTruthy();
+    expect(screen.getByText(/\/v1\/guest\/privacy\/erase/)).toBeTruthy();
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@
     "dockerfilePath": "infra/docker/guest.Dockerfile"
   },
   "deploy": {
-    "startCommand": "./apps/guest/node_modules/.bin/next start -H 0.0.0.0 -p 3000",
+    "startCommand": "sh -c './apps/guest/node_modules/.bin/next start -H 0.0.0.0 -p ${PORT:-3000}'",
     "healthcheckPath": "/readyz",
     "healthcheckTimeout": 100,
     "restartPolicyType": "ON_FAILURE",
